@@ -77,6 +77,13 @@ namespace PipingAgent.Core.Geometry
             return new Vector3(X / length, Y / length, Z / length);
         }
 
+        public Vector3 SafeNormalized(Vector3 fallback = default)
+        {
+            var length = Length;
+            if (length <= 1e-12) return fallback;
+            return new Vector3(X / length, Y / length, Z / length);
+        }
+
         /// <summary>Góc giữa hai véc-tơ, radian, trong [0, π].</summary>
         public double AngleTo(Vector3 other)
         {

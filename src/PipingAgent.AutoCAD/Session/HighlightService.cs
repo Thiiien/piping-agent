@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
@@ -50,6 +51,54 @@ namespace PipingAgent.AutoCAD.Session
             return added;
         }
 
+        /// <summary>Chọn các đối tượng vào tập chọn ngầm (Implied/PickFirst Selection) của AutoCAD, hiển thị dạng select để kỹ sư nhấn Esc là huỷ được.</summary>
+        public int Select(IEnumerable<string> handles)
+        {
+            if (handles == null) throw new ArgumentNullException(nameof(handles));
+            var db = _document.Database;
+            var ids = new List<ObjectId>();
+            foreach (var h in handles)
+            {
+                if (TryParseHandle(h, out var handle) && db.TryGetObjectId(handle, out var id) && !id.IsErased)
+                {
+                    ids.Add(id);
+                }
+            }
+
+            if (ids.Count > 0)
+            {
+                Select(ids);
+            }
+
+            return ids.Count;
+        }
+
+        /// <summary>Đưa danh sách ObjectId vào tập chọn ngầm để hiện grip points và highlight dạng select.</summary>
+        public void Select(IReadOnlyList<ObjectId> ids)
+        {
+            if (ids == null || ids.Count == 0) return;
+            HostThread.Post(() =>
+            {
+                try
+                {
+                    _document.Editor.SetImpliedSelection(ids.ToArray());
+                    _document.Editor.UpdateScreen();
+                }
+                catch
+                {
+                    try
+                    {
+                        using (_document.LockDocument())
+                        {
+                            _document.Editor.SetImpliedSelection(ids.ToArray());
+                            _document.Editor.UpdateScreen();
+                        }
+                    }
+                    catch { }
+                }
+            });
+        }
+
         public void Clear()
         {
             if (_transients.Count == 0) return;
@@ -88,6 +137,7 @@ namespace PipingAgent.AutoCAD.Session
                 view.Width = width;
                 view.Height = height;
                 _document.Editor.SetCurrentView(view);
+                _document.Editor.UpdateScreen();
             }
         }
 

@@ -147,6 +147,13 @@ namespace PipingAgent.AutoCAD.Ribbon
                 ("M10,12 H22 V20 C22,24 19,26 16,26 C13,26 10,24 10,20 Z", Paint.Shape),
                 ("M16,26 V31", Paint.Accent),
             },
+            // Quả địa cầu: chọn ngôn ngữ Tiếng Việt / English.
+            ["lang"] = new[]
+            {
+                ("E16,16,11.5,11.5", Paint.Shape),
+                ("E16,16,5.5,11.5", Paint.Accent),
+                ("M5,12 H27 M5,20 H27", Paint.Stroke),
+            },
         };
 
         /// <summary>Vẽ biểu tượng <paramref name="key"/> ở kích thước 16 hoặc 32 px.</summary>

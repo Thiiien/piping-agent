@@ -61,19 +61,28 @@ namespace PipingAgent.AutoCAD.Session
         public static void Post(Action action)
         {
             if (action == null) throw new ArgumentNullException(nameof(action));
-            var dm = AcApp.DocumentManager;
-            if (dm.IsApplicationContext)
-            {
-                dm.ExecuteInCommandContextAsync(_ =>
-                {
-                    action();
-                    return Task.CompletedTask;
-                }, null);
-            }
-            else
+
+            // Nếu đang chạy trên luồng chính AutoCAD thì thực thi trực tiếp
+            if (PluginApp.MainThreadId != 0 && System.Threading.Thread.CurrentThread.ManagedThreadId == PluginApp.MainThreadId)
             {
                 action();
+                return;
             }
+
+            // Nếu gọi từ luồng nền, điều phối qua WPF Dispatcher (chạy trên STA UI thread của AutoCAD)
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(action);
+                return;
+            }
+
+            var dm = AcApp.DocumentManager;
+            dm.ExecuteInCommandContextAsync(_ =>
+            {
+                action();
+                return Task.CompletedTask;
+            }, null);
         }
     }
 }

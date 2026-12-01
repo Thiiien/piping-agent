@@ -26,6 +26,7 @@ namespace PipingAgent.AutoCAD.Commands
         private static void Show()
         {
             AutoCAD.Ribbon.PipingRibbon.Install();
+            AutoCAD.Ribbon.PipingRibbon.Create(forceRecreate: true);
             var ribbon = Autodesk.Windows.ComponentManager.Ribbon;
             var tab = ribbon?.FindTab(AutoCAD.Ribbon.PipingRibbon.TabId);
             if (tab != null) tab.IsActive = true;

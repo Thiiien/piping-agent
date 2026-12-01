@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
@@ -74,7 +75,7 @@ namespace PipingAgent.AutoCAD.Session
         }
 
         /// <summary>Chạy một phiên hỏi đáp. Công cụ được chạy bằng <paramref name="registry"/> trên <paramref name="context"/> ngay trên luồng này.</summary>
-        public JsonElement RunSession(string question, string mode, string? sessionContext, ToolRegistry registry, ToolContext context, TimeSpan timeout, Action<string>? onStep, Action<string, JsonElement, long>? onToolCall)
+        public JsonElement RunSession(string question, string mode, string? sessionContext, ToolRegistry registry, ToolContext context, TimeSpan timeout, Action<string>? onStep, Action<string, JsonElement, long>? onToolCall, IReadOnlyList<ChatMessageDto>? history = null)
         {
             _peer.RequestHandler = (method, parameters) =>
             {
@@ -110,7 +111,7 @@ namespace PipingAgent.AutoCAD.Session
                     }
                 }
             };
-            var reply = _peer.RequestAndPump("session.start", new { mode, question, context = sessionContext }, timeout);
+            var reply = _peer.RequestAndPump("session.start", new { mode, question, context = sessionContext, history }, timeout);
             return reply.Result ?? JsonDocument.Parse("{}").RootElement;
         }
 

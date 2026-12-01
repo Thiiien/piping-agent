@@ -1,6 +1,9 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using PipingAgent.Core.Geometry;
+using PipingAgent.Core.Source;
 using PipingAgent.Mcp;
 using PipingAgent.Tools;
 using Xunit;
@@ -76,6 +79,7 @@ namespace Agent.Tests
             var input = JsonDocument.Parse(@"{
                 ""summary"": ""Bổ sung nhãn và đổi layer"",
                 ""rationale"": ""Kỹ sư yêu cầu chuẩn hóa"",
+                ""auto_apply"": false,
                 ""operations"": [
                     { ""kind"": ""add_text"", ""text"": ""DN100-P-1001"", ""x"": 1500.0, ""y"": 2500.0, ""height"": 250.0 },
                     { ""kind"": ""change_layer"", ""handle"": ""2F"", ""target_layer"": ""PA_PIPE"" },
@@ -99,6 +103,37 @@ namespace Agent.Tests
             var proposal = context.Proposals[proposalId!];
             Assert.Equal(MutationStatus.Pending, proposal.Status);
             Assert.Equal(4, proposal.Operations.Count);
+        }
+
+        [Fact]
+        public void ProposeMutation_WithoutAutoApply_DefaultsToAutoApplyTrue()
+        {
+            var registry = ActionTools.Register(new ToolRegistry());
+            var context = new ToolContext { AllowAction = true };
+
+            var executed = false;
+            context.ApplyMutationExecutor = p =>
+            {
+                executed = true;
+                return (true, "Đã thực thi thành công");
+            };
+
+            // Người dùng chỉ yêu cầu vẽ mà không truyền tham số auto_apply
+            var input = JsonDocument.Parse(@"{
+                ""summary"": ""Vẽ ống mẫu"",
+                ""rationale"": ""Người dùng yêu cầu vẽ ống mẫu"",
+                ""operations"": [
+                    { ""kind"": ""add_pipe"", ""dn"": 100, ""length_mm"": 2000.0 }
+                ]
+            }").RootElement;
+
+            var result = registry.Invoke("cad_propose_mutation", input, context);
+
+            Assert.True(result.Ok);
+            Assert.True(executed, "Phải tự động thực thi trực tiếp khi không truyền auto_apply (vì CAD có cơ chế Undo Ctrl+Z).");
+            var doc = JsonDocument.Parse(result.ToModelText());
+            Assert.Equal("applied", doc.RootElement.GetProperty("status").GetString());
+            Assert.True(doc.RootElement.GetProperty("undo_available").GetBoolean());
         }
 
         [Fact]
@@ -221,6 +256,38 @@ namespace Agent.Tests
             Assert.Equal("3D", op.Mode);
             Assert.Equal("PIPE_PROCESS", op.TargetLayer);
             Assert.Equal("200-P-5001", op.Tag);
+        }
+
+        [Fact]
+        public void ProposeMutation_WithDynamicStandard_SetsStandardAndSchedule()
+        {
+            var registry = ActionTools.Register(new ToolRegistry());
+            var context = new ToolContext { AllowAction = true };
+
+            var input = JsonDocument.Parse(@"{
+                ""summary"": ""Vẽ đoạn ống tiêu chuẩn Nhật JIS"",
+                ""rationale"": ""Theo spec phân xưởng số 2"",
+                ""auto_apply"": false,
+                ""operations"": [
+                    {
+                        ""kind"": ""add_pipe"",
+                        ""length_mm"": 3000.0,
+                        ""dn"": 150,
+                        ""direction"": ""X"",
+                        ""standard"": ""JIS-G3452"",
+                        ""schedule"": ""SGP""
+                    }
+                ]
+            }").RootElement;
+
+            var result = registry.Invoke("cad_propose_mutation", input, context);
+
+            Assert.True(result.Ok);
+            var proposal = context.Proposals.Values.First();
+            var op = Assert.Single(proposal.Operations);
+            Assert.Equal("JIS-G3452", op.Standard);
+            Assert.Equal("SGP", op.Schedule);
+            Assert.Equal(150, op.Dn);
         }
 
         [Fact]
@@ -456,6 +523,252 @@ namespace Agent.Tests
             Assert.True(result.Ok);
             Assert.True(executed);
             Assert.Equal(MutationStatus.Applied, proposal.Status);
+        }
+
+        [Fact]
+        public void ProposeMutation_WithFlange_AppliesSmartDefaultsAndExecutes()
+        {
+            var registry = ActionTools.Register(new ToolRegistry());
+            var context = new ToolContext { AllowAction = true };
+
+            MutationProposal? captured = null;
+            context.ApplyMutationExecutor = p =>
+            {
+                captured = p;
+                return (true, "Vẽ bích thành công");
+            };
+
+            var input = JsonDocument.Parse(@"{
+                ""summary"": ""Vẽ mặt bích DN100"",
+                ""rationale"": ""Yêu cầu từ kỹ sư"",
+                ""operations"": [
+                    { ""kind"": ""add_flange"", ""dn"": 100 }
+                ]
+            }").RootElement;
+
+            var result = registry.Invoke("cad_propose_mutation", input, context);
+
+            Assert.True(result.Ok);
+            Assert.NotNull(captured);
+            var op = captured!.Operations[0];
+            Assert.Equal("add_flange", op.Kind);
+            Assert.Equal("flange", op.ComponentType);
+            Assert.Equal("FLG_WN", op.Subtype);
+            Assert.Equal("ASME-B16.5", op.Standard);
+            Assert.Equal("PA_FLANGE", op.TargetLayer);
+            Assert.Equal(100, op.Dn);
+        }
+
+        [Fact]
+        public void ProposeMutation_WithElbow_AppliesSmartDefaultsAndExecutes()
+        {
+            var registry = ActionTools.Register(new ToolRegistry());
+            var context = new ToolContext { AllowAction = true };
+
+            MutationProposal? captured = null;
+            context.ApplyMutationExecutor = p =>
+            {
+                captured = p;
+                return (true, "Vẽ co uốn thành công");
+            };
+
+            var input = JsonDocument.Parse(@"{
+                ""summary"": ""Vẽ co 90 độ DN100"",
+                ""rationale"": ""Yêu cầu từ kỹ sư"",
+                ""operations"": [
+                    { ""kind"": ""add_elbow"", ""dn"": 100, ""angle_deg"": 90 }
+                ]
+            }").RootElement;
+
+            var result = registry.Invoke("cad_propose_mutation", input, context);
+
+            Assert.True(result.Ok);
+            Assert.NotNull(captured);
+            var op = captured!.Operations[0];
+            Assert.Equal("add_elbow", op.Kind);
+            Assert.Equal("elbow", op.ComponentType);
+            Assert.Equal("ELL90LR", op.Subtype);
+            Assert.Equal("ASME-B16.9", op.Standard);
+            Assert.Equal(90, op.AngleDeg);
+        }
+
+        [Fact]
+        public void ProposeMutation_WithValve_AppliesSmartDefaultsAndExecutes()
+        {
+            var registry = ActionTools.Register(new ToolRegistry());
+            var context = new ToolContext { AllowAction = true };
+
+            MutationProposal? captured = null;
+            context.ApplyMutationExecutor = p =>
+            {
+                captured = p;
+                return (true, "Vẽ van cổng thành công");
+            };
+
+            var input = JsonDocument.Parse(@"{
+                ""summary"": ""Vẽ van cổng DN100"",
+                ""rationale"": ""Yêu cầu từ kỹ sư"",
+                ""operations"": [
+                    { ""kind"": ""add_valve"", ""dn"": 100 }
+                ]
+            }").RootElement;
+
+            var result = registry.Invoke("cad_propose_mutation", input, context);
+
+            Assert.True(result.Ok);
+            Assert.NotNull(captured);
+            var op = captured!.Operations[0];
+            Assert.Equal("add_valve", op.Kind);
+            Assert.Equal("valve", op.ComponentType);
+            Assert.Equal("VALVE_GATE", op.Subtype);
+            Assert.Equal("ASME-B16.10", op.Standard);
+            Assert.Equal("PA_VALVE", op.TargetLayer);
+        }
+
+        [Fact]
+        public void ProposeMutation_With3dKeywords_PromotesModeTo3D()
+        {
+            var registry = ActionTools.Register(new ToolRegistry());
+            var context = new ToolContext { AllowAction = true };
+
+            MutationProposal? captured = null;
+            context.ApplyMutationExecutor = p =>
+            {
+                captured = p;
+                return (true, "Vẽ 3D thành công");
+            };
+
+            var input = JsonDocument.Parse(@"{
+                ""summary"": ""Vẽ khối 3D mặt bích DN100"",
+                ""rationale"": ""Dựng mô hình 3D cho đường ống"",
+                ""operations"": [
+                    { ""kind"": ""add_flange"", ""dn"": 100 }
+                ]
+            }").RootElement;
+
+            var result = registry.Invoke("cad_propose_mutation", input, context);
+
+            Assert.True(result.Ok);
+            Assert.NotNull(captured);
+            var op = captured!.Operations[0];
+            Assert.Equal("3D", op.Mode);
+        }
+
+        [Fact]
+        public void Build3d_WithAllowAction_ExecutesSuccessfully()
+        {
+            var registry = ActionTools.Register(new ToolRegistry());
+            var context = new ToolContext { AllowAction = true };
+
+            var executed = false;
+            context.Build3dExecutor = mode =>
+            {
+                executed = true;
+                return (true, "Đã dựng 3D 10 ống và 5 co");
+            };
+
+            var input = JsonDocument.Parse(@"{ ""mode"": ""Hientai"" }").RootElement;
+            var result = registry.Invoke("cad_build_3d", input, context);
+
+            Assert.True(result.Ok);
+            Assert.True(executed);
+            var doc = JsonDocument.Parse(result.ToModelText());
+            Assert.Equal("built", doc.RootElement.GetProperty("status").GetString());
+        }
+
+        [Fact]
+        public void Build3d_WithoutAllowAction_FailsWithPermissionGuard()
+        {
+            var registry = ActionTools.Register(new ToolRegistry());
+            var context = new ToolContext { AllowAction = false };
+
+            var input = JsonDocument.Parse(@"{ ""mode"": ""Hientai"" }").RootElement;
+            var result = registry.Invoke("cad_build_3d", input, context);
+
+            Assert.False(result.Ok);
+            Assert.Contains("Permission Guard", result.ToModelText());
+        }
+
+        [Fact]
+        public void ProposeMutation_UpgradeTo3D_SetsModeTo3D()
+        {
+            var registry = ActionTools.Register(new ToolRegistry());
+            var context = new ToolContext { AllowAction = true, DocumentPath = "C:\\drawings\\Drawing1.dwg" };
+
+            MutationProposal? captured = null;
+            context.ApplyMutationExecutor = p =>
+            {
+                captured = p;
+                return (true, "Thành công");
+            };
+
+            var input = JsonDocument.Parse(@"{
+                ""summary"": ""Chuyển đối tượng sang 3D"",
+                ""rationale"": ""Nâng cấp sang 3D solid"",
+                ""operations"": [
+                    { ""kind"": ""upgrade_to_3d"", ""target_handle"": ""2C5"" }
+                ]
+            }").RootElement;
+
+            var result = registry.Invoke("cad_propose_mutation", input, context);
+
+            Assert.True(result.Ok);
+            Assert.NotNull(captured);
+            var op = captured!.Operations[0];
+            Assert.Equal("upgrade_to_3d", op.Kind);
+            Assert.Equal("2C5", op.TargetHandle);
+            Assert.Equal("3D", op.Mode);
+        }
+
+        [Fact]
+        public void DrawingGetSelection_ReturnsSelectedEntities()
+        {
+            var registry = ReadOnlyTools.Register(new ToolRegistry());
+            var context = new ToolContext
+            {
+                SelectedEntities = new List<SourceEntity>
+                {
+                    new SourceEntity
+                    {
+                        Handle = "B2",
+                        Layer = "PA-3E204-1-250A-SUS-PIPE",
+                        Kind = SourceKind.Solid,
+                        NativeType = "3DSOLID",
+                        Center = new Point3(0, 15316.2, 0),
+                        Bounds = new Box2(new Point2(-250, 11633.2), new Point2(250, 18999.2))
+                    }
+                }
+            };
+
+            var input = JsonDocument.Parse("{}").RootElement;
+            var result = registry.Invoke("drawing_get_selection", input, context);
+
+            Assert.True(result.Ok);
+            var json = JsonDocument.Parse(result.ToModelText()).RootElement;
+            Assert.Equal(1, json.GetProperty("total").GetInt32());
+            var ent0 = json.GetProperty("entities")[0];
+            Assert.Equal("B2", ent0.GetProperty("handle").GetString());
+            Assert.Equal("PA-3E204-1-250A-SUS-PIPE", ent0.GetProperty("layer").GetString());
+            Assert.Equal("3DSOLID", ent0.GetProperty("nativeType").GetString());
+        }
+
+        [Fact]
+        public void ProposeMutation_EmptyOperations_ReturnsGuidanceHint()
+        {
+            var registry = ActionTools.Register(new ToolRegistry());
+            var context = new ToolContext { AllowAction = true, DocumentPath = "C:\\drawings\\Drawing1.dwg" };
+
+            var input = JsonDocument.Parse(@"{
+                ""summary"": ""Thao tác rỗng"",
+                ""rationale"": ""Test gợi ý khi rỗng"",
+                ""operations"": []
+            }").RootElement;
+
+            var result = registry.Invoke("cad_propose_mutation", input, context);
+
+            Assert.False(result.Ok);
+            Assert.Contains("operations", result.Error);
+            Assert.Contains("drawing_get_selection", result.Hint);
         }
     }
 }

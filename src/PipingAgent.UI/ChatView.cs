@@ -35,9 +35,9 @@ namespace PipingAgent.UI
 
             var clearBtn = new Button
             {
-                Content = "🗑 Xoá đoạn chat",
+                Content = UiText.T("🗑 Xoá đoạn chat", "🗑 Clear Chat"),
                 Padding = new Thickness(8, 2, 8, 2),
-                ToolTip = "Xoá lịch sử hội thoại hiện tại",
+                ToolTip = UiText.T("Xoá lịch sử hội thoại hiện tại", "Clear current conversation history"),
             };
             clearBtn.Click += (_, __) => Model.ClearChat();
             DockPanel.SetDock(clearBtn, Dock.Right);
@@ -133,7 +133,7 @@ namespace PipingAgent.UI
             var chipsBar = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
             chipsBar.Children.Add(new TextBlock
             {
-                Text = "💡 Gợi ý:",
+                Text = UiText.T("💡 Gợi ý:", "💡 Prompts:"),
                 FontSize = 11,
                 Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139)),
                 VerticalAlignment = VerticalAlignment.Center,
@@ -142,7 +142,7 @@ namespace PipingAgent.UI
 
             var chipPropose = new Button
             {
-                Content = "✨ Đề xuất hồ sơ quy ước",
+                Content = UiText.T("✨ Đề xuất hồ sơ quy ước", "✨ Propose Profile"),
                 Padding = new Thickness(8, 2, 8, 2),
                 Margin = new Thickness(0, 0, 6, 2),
                 FontSize = 11,
@@ -153,23 +153,23 @@ namespace PipingAgent.UI
 
             var chipLayers = new Button
             {
-                Content = "📋 Thống kê layer & block",
+                Content = UiText.T("📋 Thống kê layer & block", "📋 Layer & Block Summary"),
                 Padding = new Thickness(8, 2, 8, 2),
                 Margin = new Thickness(0, 0, 6, 2),
                 FontSize = 11,
             };
-            chipLayers.Click += (_, __) => Model.SendSuggestedQuery("Thống kê chi tiết các layer và block trong bản vẽ");
+            chipLayers.Click += (_, __) => Model.SendSuggestedQuery(UiText.T("Thống kê chi tiết các layer và block trong bản vẽ", "Summarize all layers and blocks in this drawing"));
             chipLayers.SetBinding(IsEnabledProperty, new Binding(nameof(PanelViewModel.IsAgentRunning)) { Converter = new NotConverter() });
             chipsBar.Children.Add(chipLayers);
 
             var chipRules = new Button
             {
-                Content = "🔍 Kiểm tra vấn đề quy tắc",
+                Content = UiText.T("🔍 Kiểm tra vấn đề quy tắc", "🔍 Check Rule Issues"),
                 Padding = new Thickness(8, 2, 8, 2),
                 Margin = new Thickness(0, 0, 6, 2),
                 FontSize = 11,
             };
-            chipRules.Click += (_, __) => Model.SendSuggestedQuery("Kiểm tra và tóm tắt các vấn đề quy tắc trong bản vẽ");
+            chipRules.Click += (_, __) => Model.SendSuggestedQuery(UiText.T("Kiểm tra và tóm tắt các vấn đề quy tắc trong bản vẽ", "Check and summarize rule issues in this drawing"));
             chipRules.SetBinding(IsEnabledProperty, new Binding(nameof(PanelViewModel.IsAgentRunning)) { Converter = new NotConverter() });
             chipsBar.Children.Add(chipRules);
 
@@ -180,7 +180,7 @@ namespace PipingAgent.UI
 
             var sendBtn = new Button
             {
-                Content = "➤ Gửi",
+                Content = UiText.T("➤ Gửi", "➤ Send"),
                 Padding = new Thickness(14, 3, 14, 3),
                 Margin = new Thickness(6, 0, 0, 0),
                 FontWeight = FontWeights.SemiBold,
@@ -196,7 +196,7 @@ namespace PipingAgent.UI
             {
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Padding = new Thickness(6, 4, 6, 4),
-                ToolTip = "Nhập câu hỏi hoặc yêu cầu cho AI (nhấn Enter để gửi)...",
+                ToolTip = UiText.T("Nhập câu hỏi hoặc yêu cầu cho AI (nhấn Enter để gửi)...", "Ask AI a question or request (press Enter to send)..."),
             };
             inputBox.SetBinding(TextBox.TextProperty, new Binding(nameof(PanelViewModel.ChatInput)) { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
             inputBox.KeyDown += (s, e) =>
@@ -237,7 +237,7 @@ namespace PipingAgent.UI
             var welcomeStack = new StackPanel();
             welcomeStack.Children.Add(new TextBlock
             {
-                Text = "💬 Trợ lý AI Bản vẽ Đường ống (Tích hợp MCP)",
+                Text = UiText.T("💬 Trợ lý AI Bản vẽ Đường ống (Tích hợp MCP)", "💬 Piping Drawing AI Assistant (MCP Integrated)"),
                 FontSize = 13.5,
                 FontWeight = FontWeights.Bold,
                 Foreground = new SolidColorBrush(Color.FromRgb(30, 58, 138)),
@@ -246,7 +246,9 @@ namespace PipingAgent.UI
             });
             welcomeStack.Children.Add(new TextBlock
             {
-                Text = "Hỏi đáp về quy ước CAD, kiểm tra tuyến ống qua các công cụ MCP hoặc bấm 'Đề xuất hồ sơ' để AI tự động khảo sát.",
+                Text = UiText.T(
+                    "Hỏi đáp về quy ước CAD, kiểm tra tuyến ống qua các công cụ MCP hoặc bấm 'Đề xuất hồ sơ' để AI tự động khảo sát.",
+                    "Ask about CAD conventions, inspect lines via MCP tools, or click 'Propose Profile' to analyze automatically."),
                 FontSize = 11.5,
                 Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139)),
                 TextWrapping = TextWrapping.Wrap,

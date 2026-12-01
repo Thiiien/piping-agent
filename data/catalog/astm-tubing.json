@@ -1,0 +1,58 @@
+{
+  "schemaVersion": "1.0",
+  "standard": "ASTM-TUBING",
+  "title": "Seamless and Welded Austenitic Stainless Steel Tubing for General Service (ASTM A269 / A632), DN6 đến DN25",
+  "units": "mm",
+  "verified": true,
+  "note": "Kích thước đường kính ngoài ống tubing đo đạc/vi sinh chuẩn inch đổi ra mm (OD = Nominal Inch Size * 25.4)",
+  "pipes": [
+    {
+      "dn": 6,
+      "nps": "1/8",
+      "od": 3.18,
+      "wall": {
+        "STD": 0.71
+      }
+    },
+    {
+      "dn": 8,
+      "nps": "1/4",
+      "od": 6.35,
+      "wall": {
+        "STD": 0.89
+      }
+    },
+    {
+      "dn": 10,
+      "nps": "3/8",
+      "od": 9.53,
+      "wall": {
+        "STD": 1.0
+      }
+    },
+    {
+      "dn": 15,
+      "nps": "1/2",
+      "od": 12.7,
+      "wall": {
+        "STD": 1.24
+      }
+    },
+    {
+      "dn": 20,
+      "nps": "3/4",
+      "od": 19.05,
+      "wall": {
+        "STD": 1.65
+      }
+    },
+    {
+      "dn": 25,
+      "nps": "1",
+      "od": 25.4,
+      "wall": {
+        "STD": 1.65
+      }
+    }
+  ]
+}

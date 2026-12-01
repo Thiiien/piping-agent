@@ -56,6 +56,9 @@ namespace PipingAgent.Core.Catalog
         /// <summary>DN nhánh với tê thu, DN nhỏ với côn thu. Null với phụ kiện cùng cỡ.</summary>
         public int? Dn2 { get; set; }
 
+        /// <summary>Mã phụ tùng nhà sản xuất (ví dụ: HB1H-4T, CTA-8).</summary>
+        public string? PartNumber { get; set; }
+
         /// <summary>Kích thước đặt tên theo bảng của tiêu chuẩn, ví dụ với co là <c>A</c> tâm tới đầu, với tê <c>C</c> và <c>M</c>, với côn <c>H</c>.</summary>
         public Dictionary<string, double> Dims { get; set; } = new Dictionary<string, double>();
     }
@@ -113,7 +116,30 @@ namespace PipingAgent.Core.Catalog
         {
             if (file == null) throw new ArgumentNullException(nameof(file));
             if (string.IsNullOrWhiteSpace(file.Standard)) throw new IrFormatException("Danh mục thiếu mã tiêu chuẩn.");
-            _files[file.Standard] = file;
+            
+            if (_files.TryGetValue(file.Standard, out var existing))
+            {
+                // Hợp nhất dữ liệu ống và phụ kiện khi nạp nhiều tầng (Built-in -> Company -> Project, ADR-16)
+                var pipes = new Dictionary<int, PipeSize>();
+                foreach (var p in existing.Pipes) pipes[p.Dn] = p;
+                foreach (var p in file.Pipes) pipes[p.Dn] = p;
+
+                var fittings = existing.Fittings.ToList();
+                foreach (var f in file.Fittings)
+                {
+                    var idx = fittings.FindIndex(x => string.Equals(x.Type, f.Type, StringComparison.OrdinalIgnoreCase) && x.Dn == f.Dn && x.Dn2 == f.Dn2);
+                    if (idx >= 0) fittings[idx] = f;
+                    else fittings.Add(f);
+                }
+
+                existing.Pipes = pipes.Values.ToList();
+                existing.Fittings = fittings;
+                existing.Verified = existing.Verified && file.Verified;
+            }
+            else
+            {
+                _files[file.Standard] = file;
+            }
         }
 
         public void AddJson(string json) => Add(ParseFile(json));
@@ -124,17 +150,35 @@ namespace PipingAgent.Core.Catalog
         public bool AllVerified => _files.Count > 0 && _files.Values.All(f => f.Verified);
 
         /// <summary>Đường kính ngoài theo DN.</summary>
-        public CatalogLookup<double> PipeOd(string standard, int dn)
+        public CatalogLookup<double> PipeOd(string? standard, int dn)
         {
             var p = Pipe(standard, dn);
-            return p.Found ? new CatalogLookup<double>(p.Value.Od, p.Verified) : new CatalogLookup<double>(p.Reason!);
+            if (p.Found) return new CatalogLookup<double>(p.Value.Od, p.Verified);
+            return new CatalogLookup<double>(p.Reason!);
         }
 
-        public CatalogLookup<PipeSize> Pipe(string standard, int dn)
+        public CatalogLookup<PipeSize> Pipe(string? standard, int dn)
         {
-            if (!_files.TryGetValue(standard ?? string.Empty, out var file))
+            CatalogFile? file = null;
+            if (!string.IsNullOrWhiteSpace(standard))
             {
-                return new CatalogLookup<PipeSize>($"Chưa nạp danh mục ống '{standard}'.");
+                if (!_files.TryGetValue(standard!, out file))
+                {
+                    var clean = standard!.Replace("-", "").Replace(" ", "").ToLowerInvariant();
+                    file = _files.Values.FirstOrDefault(f => f.Standard.Replace("-", "").Replace(" ", "").ToLowerInvariant().Contains(clean));
+                }
+                if (file == null)
+                {
+                    return new CatalogLookup<PipeSize>($"Chưa nạp danh mục ống '{standard}'.");
+                }
+            }
+            else
+            {
+                file = _files.Values.FirstOrDefault(f => f.Pipes.Count > 0);
+                if (file == null)
+                {
+                    return new CatalogLookup<PipeSize>("Chưa nạp danh mục ống nào.");
+                }
             }
 
             var size = file.Pipes.FirstOrDefault(p => p.Dn == dn);
@@ -142,15 +186,33 @@ namespace PipingAgent.Core.Catalog
             return new CatalogLookup<PipeSize>(size, file.Verified);
         }
 
-        public CatalogLookup<FittingSize> Fitting(string standard, string type, int dn, int? dn2 = null)
+        public CatalogLookup<FittingSize> Fitting(string? standard, string type, int dn, int? dn2 = null)
         {
-            if (!_files.TryGetValue(standard ?? string.Empty, out var file))
+            var normType = NormalizeFittingType(type);
+            CatalogFile? file = null;
+            if (!string.IsNullOrWhiteSpace(standard))
             {
-                return new CatalogLookup<FittingSize>($"Chưa nạp danh mục phụ kiện '{standard}'.");
+                if (!_files.TryGetValue(standard!, out file))
+                {
+                    var clean = standard!.Replace("-", "").Replace(" ", "").ToLowerInvariant();
+                    file = _files.Values.FirstOrDefault(f => f.Standard.Replace("-", "").Replace(" ", "").ToLowerInvariant().Contains(clean));
+                }
+                if (file == null)
+                {
+                    return new CatalogLookup<FittingSize>($"Chưa nạp danh mục phụ kiện '{standard}'.");
+                }
+            }
+            else
+            {
+                file = _files.Values.FirstOrDefault(f => f.Fittings.Any(x => string.Equals(x.Type, type, StringComparison.OrdinalIgnoreCase) || string.Equals(x.Type, normType, StringComparison.OrdinalIgnoreCase)));
+                if (file == null)
+                {
+                    return new CatalogLookup<FittingSize>("Chưa nạp danh mục phụ kiện nào.");
+                }
             }
 
             // Khớp đúng cỡ nhánh trước; mục không ghi dn2 áp cho mọi cỡ nhánh, ví dụ chiều dài côn thu theo đầu lớn.
-            var candidates = file.Fittings.Where(x => string.Equals(x.Type, type, StringComparison.OrdinalIgnoreCase) && x.Dn == dn).ToList();
+            var candidates = file.Fittings.Where(x => (string.Equals(x.Type, type, StringComparison.OrdinalIgnoreCase) || string.Equals(x.Type, normType, StringComparison.OrdinalIgnoreCase)) && x.Dn == dn).ToList();
             var f = candidates.FirstOrDefault(x => x.Dn2 == dn2) ?? (dn2.HasValue ? candidates.FirstOrDefault(x => x.Dn2 == null) : null);
             if (f == null)
             {
@@ -161,8 +223,53 @@ namespace PipingAgent.Core.Catalog
             return new CatalogLookup<FittingSize>(f, file.Verified);
         }
 
+        /// <summary>
+        /// Tra cứu linh kiện theo mã Part Number của nhà sản xuất (ví dụ: HB1H-4T, CTA-8) trên toàn bộ danh mục đã nạp.
+        /// </summary>
+        public CatalogLookup<FittingSize> FindByPartNumber(string? partNumber)
+        {
+            if (string.IsNullOrWhiteSpace(partNumber)) return new CatalogLookup<FittingSize>("Mã part number rỗng.");
+            var pClean = partNumber!.Trim();
+            foreach (var file in _files.Values)
+            {
+                var f = file.Fittings.FirstOrDefault(x =>
+                    !string.IsNullOrEmpty(x.PartNumber) &&
+                    (string.Equals(x.PartNumber, pClean, StringComparison.OrdinalIgnoreCase) ||
+                     pClean.IndexOf(x.PartNumber!, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     x.PartNumber!.IndexOf(pClean, StringComparison.OrdinalIgnoreCase) >= 0));
+                if (f != null)
+                {
+                    return new CatalogLookup<FittingSize>(f, file.Verified);
+                }
+            }
+            return new CatalogLookup<FittingSize>($"Không tìm thấy linh kiện với mã '{partNumber}' trong danh mục.");
+        }
+
+        /// <summary>Chuẩn hóa tên loại phụ kiện thành mã tra cứu tiêu chuẩn (ví dụ: REDUCER -> RED).</summary>
+        public static string NormalizeFittingType(string? type)
+        {
+            if (string.IsNullOrWhiteSpace(type)) return string.Empty;
+            var t = type!.Trim().ToUpperInvariant();
+            switch (t)
+            {
+                case "REDUCER":
+                case "REDUCER_CONCENTRIC":
+                case "CON_RED":
+                case "REDUCER-CON":
+                case "CONCENTRIC_REDUCER":
+                    return FittingTypes.ReducerConcentric;
+                case "REDUCER_ECCENTRIC":
+                case "ECC_RED":
+                case "REDUCER-ECC":
+                case "ECCENTRIC_REDUCER":
+                    return FittingTypes.ReducerEccentric;
+                default:
+                    return t;
+            }
+        }
+
         /// <summary>Một kích thước đặt tên của phụ kiện, ví dụ <c>A</c> của co.</summary>
-        public CatalogLookup<double> FittingDim(string standard, string type, int dn, string dim, int? dn2 = null)
+        public CatalogLookup<double> FittingDim(string? standard, string type, int dn, string dim, int? dn2 = null)
         {
             var f = Fitting(standard, type, dn, dn2);
             if (!f.Found) return new CatalogLookup<double>(f.Reason!);
@@ -199,5 +306,9 @@ namespace PipingAgent.Core.Catalog
         public const string Elbow45LR = "ELL45LR";
         public const string Tee = "TEE";
         public const string ReducerConcentric = "RED";
+        public const string ReducerEccentric = "RED_ECC";
+        public const string FlangeWeldNeck = "FLG_WN";
+        public const string FlangeSlipOn = "FLG_SO";
+        public const string FlangeBlind = "FLG_BL";
     }
 }

@@ -190,4 +190,77 @@ public class AgentLoopTests
         Assert.Equal("refused", res.StopReason);
         Assert.Contains("từ chối", res.Answer);
     }
+
+    [Fact]
+    public async Task RunAsync_WithHistory_InjectsHistoryIntoMessages()
+    {
+        var (reg, context) = SetupTools();
+        var mock = new MockLlmProvider();
+        mock.EnqueueText("Đã hiểu ngữ cảnh và thực hiện xong.");
+
+        var loop = new AgentLoop(
+            mock,
+            reg,
+            (name, args) => Task.FromResult(reg.Invoke(name, args, context).ToModelText()),
+            _ => { },
+            (_, _) => { });
+
+        var req = new SessionRequest
+        {
+            Question = "Vẽ tiếp con van nữa cách nó 5m",
+            Context = "Bản vẽ Drawing1.dwg",
+            History = new List<ChatMessageDto>
+            {
+                new ChatMessageDto { Role = "user", Content = "Vẽ cho tôi một van cổng DN100" },
+                new ChatMessageDto { Role = "assistant", Content = "Đã vẽ van cổng DN100 tại tọa độ (0,0,0), Handle '2C5'." }
+            }
+        };
+
+        var res = await loop.RunAsync(req, 5, CancellationToken.None);
+
+        Assert.Equal("answer", res.StopReason);
+        Assert.Single(mock.Requests);
+        var messages = mock.Requests[0].Messages;
+        Assert.True(messages.Count >= 5); // system prompt, context, user h1, assistant h1, user q
+        var json = JsonSerializer.Serialize(messages, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        Assert.Contains("Vẽ cho tôi một van cổng DN100", json);
+        Assert.Contains("Đã vẽ van cổng DN100 tại tọa độ (0,0,0)", json);
+        Assert.Contains("Vẽ tiếp con van nữa cách nó 5m", json);
+    }
+
+    [Fact]
+    public async Task RunAsync_HallucinatedMutation_InterceptedAndForcedToolCall()
+    {
+        var (reg, context) = SetupTools();
+        var mock = new MockLlmProvider();
+
+        // Bước 1: Mô hình ảo giác, trả về text "Đã vẽ thành công 1 gate valve 3D" mà không gọi tool
+        mock.EnqueueText("Đã vẽ thành công 1 gate valve 3D mới.");
+
+        // Bước 2: Sau khi bị Interceptor chấn chỉnh, mô hình gọi tool thật
+        mock.EnqueueToolCall("drawing_get_summary", new { });
+
+        // Bước 3: Mô hình trả về kết quả cuối
+        mock.EnqueueText("Đã thực sự vẽ xong valve.");
+
+        var logs = new List<object>();
+        var loop = new AgentLoop(
+            mock,
+            reg,
+            (name, args) => Task.FromResult(reg.Invoke(name, args, context).ToModelText()),
+            l => logs.Add(l),
+            (_, _) => { });
+
+        var req = new SessionRequest { Question = "Vẽ cho tôi một gate valve 3D" };
+        var res = await loop.RunAsync(req, 5, CancellationToken.None);
+
+        Assert.Equal("answer", res.StopReason);
+        Assert.Equal("Đã thực sự vẽ xong valve.", res.Answer);
+        Assert.True(res.Steps >= 2);
+        Assert.Equal(1, res.ToolCalls);
+
+        // Kiểm tra log có bắt được hallucinated_mutation_intercepted
+        var jsonLogs = JsonSerializer.Serialize(logs);
+        Assert.Contains("hallucinated_mutation_intercepted", jsonLogs);
+    }
 }

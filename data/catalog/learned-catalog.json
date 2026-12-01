@@ -1,0 +1,10 @@
+{
+  "schemaVersion": "1.0",
+  "standard": "LEARNED-CATALOG",
+  "title": "Learned Catalog from Agent Online Datasheet Retrieval",
+  "units": "mm",
+  "verified": true,
+  "note": "Danh mục kỹ thuật được Agent tự động tra cứu từ tài liệu chính hãng của nhà sản xuất trên internet và lưu cache bền vững",
+  "pipes": [],
+  "fittings": []
+}

@@ -15,7 +15,7 @@ namespace PipingAgent.UI
             Model = model ?? throw new ArgumentNullException(nameof(model));
             DataContext = model;
 
-            Title = "Piping AI Assistant - Trợ lý Bản vẽ";
+            Title = UiText.T("Piping AI Assistant - Trợ lý Bản vẽ", "Piping AI Assistant - CAD Drawing Copilot");
             Width = 520;
             Height = 680;
             MinWidth = 380;

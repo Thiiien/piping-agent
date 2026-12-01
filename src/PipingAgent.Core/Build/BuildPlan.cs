@@ -12,6 +12,9 @@ namespace PipingAgent.Core.Build
     {
         public string LayerPattern { get; set; } = "PA-{line}-{kind}";
 
+        /// <summary>Hiển thị vòng tròn đánh dấu cổng kết nối (mở/đã nối) trên layer chuyên dụng PIPE_PORTS_OPEN.</summary>
+        public bool ShowPortMarkers { get; set; } = false;
+
         /// <summary>Chỉ để kiểm thử nhóm hoàn tác: ném lỗi sau khi dựng chừng này phần tử.</summary>
         public int? FailAfterItems { get; set; }
     }
@@ -49,6 +52,8 @@ namespace PipingAgent.Core.Build
         public Vector3 Direction { get; set; }
 
         public int Dn { get; set; }
+
+        public double Od { get; set; }
 
         /// <summary><c>end</c> mặt nối thường; <c>host</c> hàn lên thân ống.</summary>
         public string Kind { get; set; } = "end";
@@ -123,6 +128,8 @@ namespace PipingAgent.Core.Build
         public double CenterToBranch { get; set; }
 
         public double BranchOd { get; set; }
+
+        public int BranchDn { get; set; }
 
         public override string Kind => "TEE";
     }
@@ -249,6 +256,9 @@ namespace PipingAgent.Core.Build
             {
                 switch (node.Kind)
                 {
+                    case NodeKind.Elbow when node.Params != null && node.Params.ContainsKey("angle_valve"):
+                        break; // van góc 2 cổng đã cắt lùi hai đầu đoạn ống ở GraphBuilder, không dựng thêm co 90° trùng vị trí
+
                     case NodeKind.Elbow when segs.Count == 2 && node.Params != null && node.Params.TryGetValue("radius", out var radius):
                         {
                             var s1 = segs[0];
@@ -263,7 +273,15 @@ namespace PipingAgent.Core.Build
                             var d1 = Direction(node, s1, nodes);
                             var d2 = Direction(node, s2, nodes);
                             var bend = node.Params.TryGetValue("angle", out var ang) ? ang : 90;
-                            var tangent = radius * Math.Tan(bend * Math.PI / 360.0);
+                            var t1 = s1.NodeA == node.Id ? s1.TrimA : s1.TrimB;
+                            var t2 = s2.NodeA == node.Id ? s2.TrimA : s2.TrimB;
+                            if (t1 <= 0 || t2 <= 0)
+                            {
+                                var tangent = radius * Math.Tan(bend * Math.PI / 360.0);
+                                if (t1 <= 0) t1 = tangent;
+                                if (t2 <= 0) t2 = tangent;
+                            }
+
                             var bisector = (d1 + d2);
                             if (bisector.Length < 1e-9)
                             {
@@ -271,9 +289,50 @@ namespace PipingAgent.Core.Build
                                 break;
                             }
 
+                            var tAvg = Math.Min(t1, t2);
+                            var nominalTangent = radius * Math.Tan(bend * Math.PI / 360.0);
+                            var effRadius = Math.Abs(tAvg - nominalTangent) < 1e-6
+                                ? radius
+                                : Math.Max(0.1, tAvg / Math.Tan(bend * Math.PI / 360.0));
                             var half = (180 - bend) / 2.0 * Math.PI / 180.0;
-                            var center = node.Position + bisector.Normalized() * (radius / Math.Sin(half));
+                            var center = node.Position + bisector.Normalized() * (effRadius / Math.Sin(half));
                             var tag = Tag(s1.LineId);
+
+                            // Kéo đầu đoạn ống có trim lớn hơn về đúng điểm tiếp tuyến tAvg của co để tránh khe hở.
+                            void SyncPipeToElbowTrim(Segment seg, Vector3 dirFromNode, double origTrim)
+                            {
+                                if (origTrim <= tAvg + 1e-3) return;
+                                var aligned = node.Position + dirFromNode * tAvg;
+                                var pipe = plan.Pipes.FirstOrDefault(p => p.IrId == seg.Id);
+                                if (pipe != null)
+                                {
+                                    if (seg.NodeA == node.Id) pipe.Start = aligned;
+                                    else pipe.End = aligned;
+                                    return;
+                                }
+
+                                var otherId = seg.NodeA == node.Id ? seg.NodeB : seg.NodeA;
+                                if (!nodes.TryGetValue(otherId, out var otherNode)) return;
+                                var otherTrim = seg.NodeA == node.Id ? seg.TrimB : seg.TrimA;
+                                var otherPt = otherNode.Position - dirFromNode * otherTrim;
+                                if (aligned.DistanceTo(otherPt) <= 0.01) return;
+                                var segTag = Tag(seg.LineId);
+                                plan.Pipes.Add(new PipeItem
+                                {
+                                    IrId = seg.Id,
+                                    LineTag = segTag,
+                                    Dn = seg.Dn,
+                                    Od = seg.Od,
+                                    Layer = LayerName(options.LayerPattern, segTag, "PIPE", seg.Dn),
+                                    Start = seg.NodeA == node.Id ? aligned : otherPt,
+                                    End = seg.NodeA == node.Id ? otherPt : aligned,
+                                    SourceHandles = seg.Prov?.Sources.ToList() ?? new List<string>(),
+                                });
+                            }
+
+                            SyncPipeToElbowTrim(s1, d1, t1);
+                            SyncPipeToElbowTrim(s2, d2, t2);
+
                             plan.Elbows.Add(new ElbowItem
                             {
                                 IrId = node.Id,
@@ -282,10 +341,10 @@ namespace PipingAgent.Core.Build
                                 Od = od,
                                 Layer = LayerName(options.LayerPattern, tag, "ELBOW", Math.Max(s1.Dn, s2.Dn)),
                                 Corner = node.Position,
-                                TangentA = node.Position + d1 * tangent,
-                                TangentB = node.Position + d2 * tangent,
+                                TangentA = node.Position + d1 * tAvg,
+                                TangentB = node.Position + d2 * tAvg,
                                 ArcCenter = center,
-                                Radius = radius,
+                                Radius = effRadius,
                                 AngleDeg = bend,
                                 Normal = d1.Cross(d2).Normalized(),
                                 SourceHandles = node.Prov?.Sources.ToList() ?? new List<string>(),
@@ -309,6 +368,22 @@ namespace PipingAgent.Core.Build
                                 }
                             }
 
+                            if (best < 0.3)
+                            {
+                                for (var i = 0; i < 3; i++)
+                                {
+                                    if (dirs[(i + 1) % 3].Dot(dirs[(i + 2) % 3]) > 0.7)
+                                    {
+                                        branchIndex = i;
+                                        break;
+                                    }
+                                }
+                            }
+
+                            var branchSeg = segs[branchIndex];
+                            var branchTrim = branchSeg.NodeA == node.Id ? branchSeg.TrimA : branchSeg.TrimB;
+                            var effM = (branchTrim > 0 && branchTrim < m) ? branchTrim : m;
+
                             var runSegs = segs.Where((_, i) => i != branchIndex).ToList();
                             var od = runSegs.Max(s => s.Od);
                             if (od <= 0)
@@ -330,8 +405,9 @@ namespace PipingAgent.Core.Build
                                 RunAxis = dirs[(branchIndex + 1) % 3],
                                 CenterToRun = c,
                                 BranchDirection = dirs[branchIndex],
-                                CenterToBranch = m,
-                                BranchOd = segs[branchIndex].Od > 0 ? segs[branchIndex].Od : od,
+                                CenterToBranch = effM,
+                                BranchOd = branchSeg.Od > 0 ? branchSeg.Od : od,
+                                BranchDn = branchSeg.Dn > 0 ? branchSeg.Dn : dn,
                                 SourceHandles = node.Prov?.Sources.ToList() ?? new List<string>(),
                             });
                             break;
@@ -340,8 +416,60 @@ namespace PipingAgent.Core.Build
                     case NodeKind.Tee when node.Params != null && node.Params.ContainsKey("olet"):
                         break; // nhánh qua olet hoặc half coupling, cấu kiện riêng đã dựng, ống chính liền
 
+                    case NodeKind.Reducer when segs.Count == 2 && node.Params != null && node.Params.TryGetValue("H", out var h):
+                        {
+                            var s1 = segs[0];
+                            var s2 = segs[1];
+                            var tag = Tag(s1.LineId);
+                            var dnLarge = (int)(node.Params.TryGetValue("dnLarge", out var dl) ? dl : Math.Max(s1.Dn, s2.Dn));
+                            var dnSmall = (int)(node.Params.TryGetValue("dnSmall", out var ds) ? ds : Math.Min(s1.Dn, s2.Dn));
+                            var pipeLarge = s1.Dn == dnLarge ? s1 : s2;
+                            var pipeSmall = s1.Dn == dnSmall ? s1 : s2;
+                            var dirToSmall = Direction(node, pipeSmall, nodes);
+                            var axis = dirToSmall;
+
+                            // Giới hạn chiều dài côn thu nếu bị kẹp sát phụ kiện lân cận (tê/co) để không chờm quá cổng đối diện
+                            double AvailHalf(Segment seg)
+                            {
+                                var tr = seg.NodeA == node.Id ? seg.TrimA : seg.TrimB;
+                                var otherId = seg.NodeA == node.Id ? seg.NodeB : seg.NodeA;
+                                if (nodes.TryGetValue(otherId, out var other) && other.Kind == NodeKind.Tee &&
+                                    other.Params != null && other.Params.TryGetValue("centerToRun", out var oc) && seg.Length > oc)
+                                {
+                                    return Math.Min(tr, seg.Length - oc);
+                                }
+                                return tr;
+                            }
+                            var minHalf = Math.Min(AvailHalf(s1), AvailHalf(s2));
+                            var effH = (minHalf > 0 && minHalf < h / 2.0 - 0.1) ? Math.Max(6.0, Math.Round(2.0 * minHalf, 2)) : h;
+
+                            var comp = new ComponentItem
+                            {
+                                IrId = node.Id,
+                                LineTag = tag,
+                                Dn = dnLarge,
+                                Od = Math.Max(s1.Od, s2.Od),
+                                Layer = LayerName(options.LayerPattern, tag, "FITTING", dnLarge),
+                                Position = node.Position,
+                                Axis = axis,
+                                Length = effH,
+                                Type = "reducer",
+                                Tag = $"RED-{dnLarge}x{dnSmall}",
+                                SourceHandles = node.Prov?.Sources.ToList() ?? new List<string>(),
+                            };
+                            // Port A (-axis * half) hướng về pipeLarge -> Cỡ lớn (DN_NEAR = dnLarge, ODNEAR = pipeLarge.Od)
+                            // Port B (+axis * half) hướng về pipeSmall -> Cỡ nhỏ (DN_FAR = dnSmall, ODFAR = pipeSmall.Od)
+                            comp.Dims["ODNEAR"] = pipeLarge.Od;
+                            comp.Dims["ODFAR"] = pipeSmall.Od;
+                            comp.Dims["DN_NEAR"] = dnLarge;
+                            comp.Dims["DN_FAR"] = dnSmall;
+                            plan.Components.Add(comp);
+                            break;
+                        }
+
                     case NodeKind.Elbow:
                     case NodeKind.Tee:
+                    case NodeKind.Reducer:
                         plan.Skipped.Add($"{node.Id}: {node.Kind} thiếu kích thước danh mục");
                         break;
                 }

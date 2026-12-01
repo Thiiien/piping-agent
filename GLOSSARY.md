@@ -231,3 +231,84 @@ _Avoid_: Modal Dialog, Cửa sổ chặn, Popup cứng
 **PaletteSet (Bảng điều khiển neo)**:
 Bảng giao diện mặc định có thể neo vào mép màn hình (dockable panel) của AutoCAD, chuyên dùng để hiển thị và tra cứu các bảng dữ liệu kỹ thuật nhiều thẻ (Tổng quan, Vấn đề, Tuyến ống, Đoạn chạy, Hồ sơ, Nhật ký).
 _Avoid_: Sidebar, Menu phụ, Khung nổi
+
+**Scope Boundary (Ranh Giới Phân Chia Phạm Vi Công Việc)**:
+Ranh giới chuyển giao hoặc giao diện kỹ thuật giữa các bên (Battery Limit, Interface Boundary) trên bản vẽ thiết kế đường ống công nghiệp, được ghi chú bằng các cụm từ như `SCOPE: BY CUS`, `SCOPE: BY DIG`, `SCOPE: BY OTHERS`. Tuyến ống của bản vẽ hiện tại kết thúc tại mặt bích hoặc mối nối này; toạ độ neo ghi kèm theo chỉ dẫn `SEE ISO ...` thuộc về bản vẽ của nhà thầu bên ngoài tiếp nối và không được dùng để cưỡng bức bóp méo hình học ống của bản vẽ hiện tại.
+_Avoid_: Gán sai toạ độ ngoài phạm vi thành điểm đóng tuyến, Co kéo ống để chạm neo của bản vẽ khác.
+
+**False Equipment Elimination (Khử Thiết Bị Giả Trên Isometric Spool)**:
+Bản vẽ bố trí tổng thể mặt bằng (Piping Layout / Plot Plan) và bản vẽ chế tạo gia công ống đẳng cự (Isometric Spool) có bản chất khác nhau. Trên bản vẽ Isometric Spool, các vòng tròn thẻ thiết bị đo lường (như `PG-2102`, `PT-0505`) hoặc điểm đấu nối bồn là các nhãn thông tin kỹ thuật được ghi vào ghi chú metadata, không cấu thành các khối hình học thiết bị (Equipment solids) chèn đè vào mô hình 3D ống.
+_Avoid_: Bịa khối trụ thiết bị (equipment cylinder) từ thẻ đồng hồ đo áp trên bản vẽ isometric.
+
+**Tangential Bend Continuity (Tính Liền Mạch Tiếp Tuyến Co/Uốn)**:
+Quy chuẩn hình học bắt buộc trong dựng hình 3D đường ống, trong đó điểm đầu và điểm cuối của cung uốn (bend) hoặc phụ kiện co (elbow) phải trùng khít hoàn toàn về toạ độ và tiếp tuyến với miệng đoạn ống thẳng nối tiếp, triệt tiêu mọi khe hở rời rạc (cổng hở trung gian) và góc xoay phi vật lý.
+_Avoid_: Co rời, Cổng hở trung gian, Lệch góc tiếp tuyến.
+
+**Hybrid PDF Ingestion (Bộ Nạp PDF Lai Ghép)**:
+Cơ chế phân loại và đọc tài liệu PDF kỹ thuật hai tầng: Tầng 1 sử dụng bộ kiểm tra cấu trúc (pdf-inspector) để phân loại nhanh luồng dữ liệu (TextBased, Scanned, ImageBased/Vector-stroked). Nếu tài liệu chứa lớp văn bản số, trích xuất toạ độ và cấu trúc bảng trực tiếp; nếu tài liệu là nét vẽ hình học SHX hoặc bản quét raster, tự động chuyển tiếp sang mô hình OCR chuyên dụng và thuật toán phân tích nét hình học.
+_Avoid_: Ép buộc OCR mù quáng cho mọi tệp, Bỏ sót nét chữ SHX dạng vector.
+
+**BOM-Constrained Component Reconciliation (Đối Chiếu Khớp Nối Cấu Kiện Theo BOM)**:
+Quy trình nhận diện và định vị cấu kiện đường ống (van, phụ kiện nối, côn thu, nút bịt) bằng cách giao thoa giữa ký hiệu hình học đồ hoạ trên tuyến ống với danh mục vật tư BOM đã được bóc tách. Mỗi cấu kiện trên tuyến phải khớp với một mục vật tư trong BOM về chủng loại, kích thước danh định và chiều dài lắp đặt (face-to-face), đảm bảo mô hình 3D có đầy đủ phụ kiện thay vì chỉ là đường ống trơn.
+_Avoid_: Dựng ống thẳng đè qua vị trí van, Bỏ sót phụ kiện có trong BOM.
+
+**Parametric Instrument (Khí Cụ Đo Lường Tham Số)**:
+Thiết bị đo đạc và kiểm soát lắp đặt trên đường ống (như đồng hồ áp suất, cảm biến nhiệt độ) có hình thái 3D chuyên biệt gồm chân ren kết nối, cổ đứng và mặt hiển thị đồng hồ, phân tách hoàn toàn về lớp hiển thị và màu sắc kỹ thuật với van hay phụ kiện hàn nhánh.
+_Avoid_: Olet khối trụ đỏ, Van giả khí cụ.
+
+**Tangent-to-Branch Fitting Makeup (Khớp Nối Tiếp Tuyến Co - Nhánh Tê)**:
+Cơ chế tự động hiệu chỉnh khoảng cách chiếm chỗ giữa nhánh rẽ của tê và miệng tiếp tuyến của co nối sát nhau khi chiều dài hình học nhỏ hơn tổng kích thước phụ kiện danh định, bảo đảm hai phụ kiện tiếp xúc khít mặt mà không sinh đoạn ống thừa hoặc khe hở ngược.
+_Avoid_: Quá dài nhánh tê, Đâm xuyên phụ kiện, Cổng hở giả.
+
+**Port Marker Layer (Lớp Đánh Dấu Cổng Kết Nối)**:
+Lớp CAD tách biệt dùng để chứa các ký hiệu hình học hiển thị trạng thái cổng kết nối (cổng hở và cổng đã nối), cho phép bật/tắt độc lập để phục vụ kiểm định topology mà không làm rối tầm nhìn mô hình 3D hoàn thiện.
+_Avoid_: Vẽ vòng tròn cổng đè cố định lên layer ống chính.
+
+**End Connection Type (Kiểu Kết Nối Đầu Cấu Kiện)**:
+Hình thức đấu nối cơ khí ở hai đầu van hoặc phụ kiện (như mặt bích `flanged`, nối ren `threaded`, hàn lồng `socket_weld`, hay nối hạt bắp `compression`), quyết định việc có dựng đĩa mặt bích rộng hay dùng thân nối ren/rắc-co gọn tương xứng với cỡ ống.
+_Avoid_: Mặc định dựng van mặt bích cho ống nối ren hoặc ống tubing cỡ nhỏ.
+
+**Proportional Component Sizing (Kích Thước Cấu Kiện Tỷ Lệ Vật Lý)**:
+Nguyên tắc quy đổi và kiểm định kích thước hình học 3D của cấu kiện sao cho đường kính bao, chiều dài mặt đối mặt và kích thước cơ cấu vận hành (tay gạt, vô lăng) luôn tỷ lệ thuận với đường kính ngoài (`OD`) thực tế của chính cấu kiện đó khi tra danh mục hoặc tính dự phòng.
+_Avoid_: Áp đặt ngưỡng tối thiểu cố định hay dùng chung mã part number nhỏ/lớn cho mọi cỡ ống.
+
+**Symmetric Elbow Tangent Alignment (Khớp Tiếp Tuyến Co Đối Xứng)**:
+Nguyên tắc dựng co góc nối bất kỳ (`90°`, `135°`, uốn góc tùy ý) với hai cánh tiếp tuyến đối xứng bằng đúng giá trị cắt hiệu dụng nhỏ hơn (`tAvg = min(t1, t2)`), đồng thời kéo đầu đoạn ống bên phía có trim lớn hơn chạm khít đúng điểm tiếp tuyến `tAvg` của mặt cung co để triệt tiêu hoàn toàn khe hở 3D khi co bị co chống chồng khớp một phía.
+_Avoid_: Giữ đầu ống ở khoảng cách danh định `t2` trong khi mặt cung co xoay dừng ở bán kính hiệu dụng `tAvg < t2`.
+
+**Piping Spec (Quy cách kỹ thuật ống)**:
+Tập quy ước vật liệu, đường kính ngoài (`OD`), chiều dày và họ tiêu chuẩn chế tạo áp dụng cho một tuyến ống (ví dụ `ASME B36.10` cho ống công nghiệp hoặc `ASTM A269 / Hy-Lok` cho tubing), được nhận diện tự động từ `MATLIST` hoặc chỉ định rõ trước khi dựng mô hình AutoCAD 3D.
+_Avoid_: Plant 3D Spec, Spec giả.
+
+**Quick Pre-Scan (Quét Nhanh Thông Số Tuyến)**:
+Bước trích xuất nhẹ thông tin văn bản sẵn có trên tờ isometric ngay khi nạp tệp (số hiệu tuyến, cao độ, số hạng mục `MATLIST`, điểm `Continuation`) để hiển thị xem trước và ước lượng mà chưa cần giải hình học hay chạy OCR toàn phần.
+_Avoid_: Full 3D Build preview, Blocking OCR.
+
+**Horizontal Offset Triangle (Tam giác bù góc ngang)**:
+Tam giác gạch chéo trên mặt bằng (ký hiệu `<góc>° H` và/hoặc ghi chú `CUTBACK TO ...°`) thể hiện hai thành phần dịch chuyển vuông góc `East/North` của một đoạn ống chéo không phải 45°; `IsoGraph` dùng hai cạnh tam giác để xác định đúng `SkewDir` thay vì ép về 45°, đồng thời loại hai số cạnh tam giác khỏi việc gán nhầm vào kích thước đoạn ống thẳng khác.
+_Avoid_: Forced 45-degree skew clamping, Triangle leg misassignment.
+
+**Angle Relief / Corner Valve (Van Góc Xả Áp 2 Cổng)**:
+Van an toàn hoặc van điều áp dạng góc đặt tại đỉnh đổi hướng 90° giữa ống vào và ống xả vuông góc (như `PSV-3101` cỡ `3/4"x1/2"`), có hai cổng kết nối vuông góc (`INLET` và `OUTLET`) tương ứng hai cỡ danh định riêng biệt thay cho co 90° thông thường.
+_Avoid_: Single-port straight relief stub, Unconnected discharge elbow.
+
+**Branch Boss / Weld Connector (Đầu Nối Hàn Rẽ Nhánh)**:
+Phụ kiện tách nhánh gắn trực tiếp lên thân ống chính tại khe hở rẽ nhánh (như `WELD CONNECTOR`, `WELDOLET`, `SOCKOLET` kèm cỡ `AxB NS`), có cổng nối thân (`HOST`) bám vào vỏ ống chính và cổng nhánh (`BRANCH`) đặt đúng bề mặt ngoài khớp tiếp tuyến với ống nhánh thay vì đồng tâm ống chính hay buộc phải phụ thuộc vào ô callout.
+_Avoid_: Dropped disconnected small-bore branch, Centerline branch floating gap.
+
+**Eccentric Reducer Offset / Flat Side (Dịch Tim Côn Thu Lệch Tâm)**:
+Độ lệch trục thẳng đứng giữa hai đầu ống lớn và nhỏ qua côn thu lệch tâm theo ghi chú hướng phẳng đáy hoặc phẳng đỉnh (`FLAT SIDE D` / `FOB`, `FLAT SIDE U` / `FOT` kèm trị số `XXMM OFFSET` hoặc `(OD_lớn - OD_nhỏ)/2`). Đồ thị 3D bắt buộc dịch cao độ đường tâm (`Z`) ngay tại thân côn thu theo hướng lệch tương ứng để khớp cao độ `EL` thực tế của các nhánh nối tiếp thay vì giữ đồng tâm như côn đồng tâm.
+_Avoid_: Concentric centerline across eccentric reducer, Post-reducer elevation mismatch.
+
+**Font-Invariant Isometric Scanning (Quét Isometric Bất Biến Kiểu Chữ & Mẫu PDF)**:
+Nguyên tắc nhận dạng bản vẽ isometric sao cho kết quả hình học và cỡ ống không phụ thuộc vào nguồn chữ (vector gốc hay SHX nổ nét), độ dày nét của trình xuất PDF, hay bố cục bảng mẫu của từng hãng: tiền xử lý OCR tự điều chỉnh theo độ mảnh nét thực tế của trang, kết hợp tầng đồ thị đối chiếu bất biến neo–đường gióng để miễn nhiễm với sai số ký tự cục bộ.
+_Avoid_: Single-template OCR tuning, Font-specific dimension hack.
+
+**Anchor-Constrained Collinear Span Distribution (Phân Bổ Chuỗi Thẳng Hàng Theo Neo)**:
+Nguyên tắc phân chia một kích thước tổng dọc tuyến ống chính bị tách tại các ngã ba rẽ nhánh (`Tê`, `Olet`) về từng đoạn con theo tỷ lệ hình học ngay cả khi xuất hiện nhãn số phụ/nhiễu xen vào một đoạn hoặc khi neo tọa độ nằm gián tiếp sau một đoạn đứng `Up` (không làm đổi `E, N`), đồng thời tái phân bổ ngay khi ràng buộc neo loại bỏ số nhiễu.
+_Avoid_: Header collapse on noisy sub-dimension, Anchor-bypassed tee clustering.
+
+**Branch DN Consensus (Đồng Thuận Cỡ Danh Định Nhánh Đa Nguồn)**:
+Cơ chế xác định cỡ danh định (`DN`) cho vùng ống cùng cỡ trên một nhánh rẽ bằng cách đối chiếu đồng thời ba neo vật lý: cỡ nhánh tại gốc tách (`Weld Connector` / `Olet`), cỡ kết nối thiết bị đầu cuối (`Instrument` / `Valve` / `End Fitting`), và mục cắt ống (`Cut Piece List`), dừng tại ranh giới phụ kiện đổi cỡ (`Reducer` hoặc van 2 cỡ `Dn2 != Dn`) để chống gán nhầm nhãn cỡ lân cận khi OCR đọc thiếu ký tự.
+_Avoid_: Nearest-text-only DN assignment, Overwriting multi-size reducer/valve transitions.
+

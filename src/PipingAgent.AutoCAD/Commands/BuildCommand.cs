@@ -18,6 +18,9 @@ namespace PipingAgent.AutoCAD.Commands
     /// </summary>
     public sealed class BuildCommand : CommandBase
     {
+        [ThreadStatic]
+        private static bool _forceConsole;
+
         protected override string Name => "PA_BUILD";
 
         protected override bool ReadOnly => false;
@@ -25,16 +28,57 @@ namespace PipingAgent.AutoCAD.Commands
         [CommandMethod("PA_BUILD")]
         public void Build() => Execute();
 
+        [CommandMethod("-PA_BUILD")]
+        public void BuildCommandLine()
+        {
+            _forceConsole = true;
+            try
+            {
+                Execute();
+            }
+            finally
+            {
+                _forceConsole = false;
+            }
+        }
+
+        private static PipingAgent.UI.BuildStudioWindow? _currentStudioWindow;
+
         protected override void Run(CommandContext context)
         {
-            // Lấy ngay từ đầu để chế độ nút ribbon không còn sót lại khi lệnh dừng sớm.
-            var preset = CommandPresets.Take("PA_BUILD");
+            if (!_forceConsole && PanelHost.IsGuiAvailable())
+            {
+                if (_currentStudioWindow != null && _currentStudioWindow.IsLoaded)
+                {
+                    if (_currentStudioWindow.WindowState == System.Windows.WindowState.Minimized)
+                    {
+                        _currentStudioWindow.WindowState = System.Windows.WindowState.Normal;
+                    }
+                    _currentStudioWindow.Activate();
+                    return;
+                }
+
+                var host = new AcadBuildStudioHost(context);
+                var vm = host.CreateViewModel();
+                var win = new PipingAgent.UI.BuildStudioWindow(vm);
+                _currentStudioWindow = win;
+                win.Closed += (_, __) => _currentStudioWindow = null;
+
+                Autodesk.AutoCAD.ApplicationServices.Application.ShowModelessWindow(win);
+                return;
+            }
+
             var session = PluginApp.Sessions?.GetOrCreate(context.Document);
             var model = session?.LastResult?.Model;
             if (session == null || model == null)
             {
-                context.Write("Piping Agent: chưa có kết quả nhận diện. Chạy PA_SCAN trước.");
+                context.Write("Piping Agent: chưa có kết quả nhận diện. Chạy PA_SCAN hoặc PA_ISO trước.");
                 return;
+            }
+
+            if (model.Segments.Count == 0 && model.Runs.Count > 0)
+            {
+                PipingAgent.Iso.IsoPipeline.Complete(model, session.GetCatalog(), session.Profile);
             }
 
             if (model.Segments.Count == 0)
@@ -44,23 +88,15 @@ namespace PipingAgent.AutoCAD.Commands
             }
 
             var blockers = model.Issues.Count(i => i.Severity == Severity.Blocker && i.Status == IssueStatus.Open);
-            var mode = preset;
-            if (mode == null)
-            {
-                var prompt = new PromptKeywordOptions("\nDựng mô hình 3D [Xemtruoc/Moi/Hientai/Loithu] ") { AllowNone = true };
-                prompt.Keywords.Add("Xemtruoc");
-                prompt.Keywords.Add("Moi");
-                prompt.Keywords.Add("Hientai");
-                prompt.Keywords.Add("Loithu");
-                prompt.Keywords.Default = "Xemtruoc";
-                var choice = context.Editor.GetKeywords(prompt);
-                if (choice.Status != PromptStatus.OK && choice.Status != PromptStatus.None) return;
-                mode = choice.Status == PromptStatus.None ? "Xemtruoc" : choice.StringResult;
-            }
-            else
-            {
-                context.Write($"Dựng mô hình 3D: {mode}");
-            }
+            var prompt = new PromptKeywordOptions("\nDựng mô hình 3D [Xemtruoc/Moi/Hientai/Loithu] <Enter = Hientai>: ") { AllowNone = true };
+            prompt.Keywords.Add("Xemtruoc");
+            prompt.Keywords.Add("Moi");
+            prompt.Keywords.Add("Hientai");
+            prompt.Keywords.Add("Loithu");
+            prompt.Keywords.Default = "Hientai";
+            var choice = context.Editor.GetKeywords(prompt);
+            if (choice.Status != PromptStatus.OK && choice.Status != PromptStatus.None) return;
+            var mode = choice.Status == PromptStatus.None ? "Hientai" : choice.StringResult;
 
             var options = new BuildOptions();
             if (mode == "Loithu") options.FailAfterItems = 3;
@@ -111,20 +147,22 @@ namespace PipingAgent.AutoCAD.Commands
         internal static BuildPlan Plan(PipingModel model, BuildOptions options, Session.DocumentSession session)
         {
             var plan = BuildPlan.FromModel(model, options);
-            plan.AddExtras(model, options, PluginApp.Sessions?.Equipment, session.Profile?.Tolerances.DefaultSectionSize ?? 300);
+            plan.AddExtras(model, options, PluginApp.Sessions?.Equipment, session.Profile?.Tolerances.DefaultSectionSize ?? 300, session.GetCatalog(), session.Profile?.FittingStandard ?? "ASME-B16.5");
             return plan;
         }
 
-        private static BuildStats BuildIntoNewDrawing(CommandContext context, Session.DocumentSession session, BuildPlan plan, BuildOptions options, out string path)
+        internal static BuildStats BuildIntoNewDrawing(CommandContext context, Session.DocumentSession session, BuildPlan plan, BuildOptions options, out string path)
         {
             var sourcePath = context.Document.Name;
             var dir = Path.GetDirectoryName(sourcePath);
-            if (string.IsNullOrEmpty(dir) || !File.Exists(sourcePath))
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
             {
-                throw new InvalidOperationException("Bản vẽ 2D chưa được lưu, không tham chiếu làm nền được. Lưu bản vẽ rồi chạy lại, hoặc chọn Hientai.");
+                dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PipingAgent");
+                Directory.CreateDirectory(dir);
             }
 
-            path = Path.Combine(dir!, Path.GetFileNameWithoutExtension(sourcePath) + "-3D.dwg");
+            var baseName = !string.IsNullOrEmpty(sourcePath) ? Path.GetFileNameWithoutExtension(sourcePath) : "Drawing1";
+            path = Path.Combine(dir!, baseName + "-3D.dwg");
             using (var db = new Database(true, true))
             {
                 db.Insunits = context.Database.Insunits;
@@ -190,7 +228,7 @@ namespace PipingAgent.AutoCAD.Commands
         /// góc nhìn SW Isometric, kiểu hiển thị Shaded, thu phóng vừa mô hình. Ghi vào bảng viewport của bản vẽ để mở lại vẫn vậy;
         /// có <paramref name="editor"/> thì đổi luôn khung nhìn đang mở.
         /// </summary>
-        private static void PresentAs3D(Database db, Transaction tr, Editor? editor)
+        internal static void PresentAs3D(Database db, Transaction tr, Editor? editor)
         {
             db.Isolines = 24;
             db.Facetres = 10;
@@ -248,7 +286,7 @@ namespace PipingAgent.AutoCAD.Commands
             }
         }
 
-        private static void OpenIfGui(string path)
+        internal static void OpenIfGui(string path)
         {
             if (!PanelHost.IsGuiAvailable()) return;
             try
@@ -261,14 +299,30 @@ namespace PipingAgent.AutoCAD.Commands
             }
         }
 
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        private static void QueueShaded(Autodesk.AutoCAD.ApplicationServices.Document doc) =>
+        internal static void QueueShaded(Autodesk.AutoCAD.ApplicationServices.Document doc) =>
             doc.SendStringToExecute("_.VSCURRENT _Shaded ", true, false, false);
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static void GuiOpen(string path)
         {
-            var opened = Autodesk.AutoCAD.ApplicationServices.DocumentCollectionExtension.Open(Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager, path, false);
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+            var fullPath = Path.GetFullPath(path);
+            var docMgr = Autodesk.AutoCAD.ApplicationServices.Application.DocumentManager;
+            foreach (Autodesk.AutoCAD.ApplicationServices.Document doc in docMgr)
+            {
+                try
+                {
+                    if (string.Equals(Path.GetFullPath(doc.Name), fullPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        docMgr.MdiActiveDocument = doc;
+                        doc.SendStringToExecute("_.-VIEW _SWISO _.VSCURRENT _Shaded _.ZOOM _E ", true, false, false);
+                        return;
+                    }
+                }
+                catch { }
+            }
+
+            var opened = Autodesk.AutoCAD.ApplicationServices.DocumentCollectionExtension.Open(docMgr, fullPath, false);
             // Bảng viewport ghi trong tệp không được AutoCAD giữ khi lưu từ cơ sở dữ liệu phụ, nên xếp hàng lệnh xem cho bản vẽ vừa mở:
             // góc nhìn SW Isometric, tô bóng, thu phóng vừa mô hình. Lệnh chạy khi bản vẽ đó thành bản đang hoạt động.
             opened?.SendStringToExecute("_.-VIEW _SWISO _.VSCURRENT _Shaded _.ZOOM _E ", true, false, false);

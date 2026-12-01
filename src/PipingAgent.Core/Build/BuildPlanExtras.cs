@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using PipingAgent.Core.Catalog;
 using PipingAgent.Core.Equipment;
 using PipingAgent.Core.Geometry;
 using PipingAgent.Core.Ir;
@@ -92,14 +93,29 @@ namespace PipingAgent.Core.Build
     {
         /// <summary>
         /// Bổ sung cấu kiện, thiết bị, kết cấu vào kế hoạch và cắt ống hai bên cấu kiện. Gọi sau <see cref="BuildPlan.FromModel"/>.
+        /// Tra cứu kích thước ưu tiên catalog (ASME B16.5 / B16.10) kèm dự phòng Catalog.ComponentDims.
         /// </summary>
-        public static void AddExtras(this BuildPlan plan, PipingModel model, BuildOptions options, EquipmentLibrary? library, double defaultSectionSize = 300)
+        public static void AddExtras(this BuildPlan plan, PipingModel model, BuildOptions options, EquipmentLibrary? library, double defaultSectionSize = 300, PipeCatalog? catalog = null, string? standard = null)
         {
             if (plan == null) throw new ArgumentNullException(nameof(plan));
             if (model == null) throw new ArgumentNullException(nameof(model));
 
             foreach (var c in model.Components)
             {
+                // Co uốn (bend) hoặc cút (elbow) đã được tạo thành ElbowItem trong plan.Elbows; không tạo ComponentItem trùng lặp làm tách đứt ống
+                if (string.Equals(c.Type, "bend", StringComparison.OrdinalIgnoreCase) || string.Equals(c.Type, "elbow", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                if (string.IsNullOrEmpty(c.SegmentId) && c.Position != default)
+                {
+                    var nearestPipe = plan.Pipes.OrderBy(p => DistanceToPipe(p, c.Position)).FirstOrDefault(p => DistanceToPipe(p, c.Position) < Math.Max(c.Dn * 2, 100));
+                    if (nearestPipe != null)
+                    {
+                        c.SegmentId = nearestPipe.IrId;
+                    }
+                }
+
                 if (string.IsNullOrEmpty(c.SegmentId) || c.Dn <= 0)
                 {
                     plan.Skipped.Add($"{c.Id}: không nằm trên đoạn ống hoặc thiếu DN");
@@ -115,14 +131,33 @@ namespace PipingAgent.Core.Build
                     continue;
                 }
 
-                var length = c.Length > 0 ? c.Length : pipe.Od * 1.5;
+                var isTubingLine = Catalog.ComponentDims.IsTubing(pipe.LineTag, standard)
+                    || (c.Dn > 0 && c.Dn <= 25 && pipe.Od > 0
+                        && Math.Abs(pipe.Od - Catalog.ComponentDims.TubingOd(c.Dn)) < 1.0
+                        && Math.Abs(pipe.Od - Catalog.ComponentDims.PipeOd(c.Dn)) > 2.0);
+                var stdPipe = isTubingLine ? "ASTM-TUBING" : "ASME-B36.10";
+                var resolvedOd = (c.Dn == pipe.Dn && pipe.Od > 0)
+                    ? pipe.Od
+                    : (catalog?.PipeOd(stdPipe, c.Dn) is { Found: true } catOd
+                        ? catOd.Value
+                        : (isTubingLine ? Catalog.ComponentDims.TubingOd(c.Dn) : Catalog.ComponentDims.PipeOd(c.Dn)));
+
+                var length = c.Length > 0 ? c.Length : resolvedOd * 1.5;
+                var layerKind = c.Type switch
+                {
+                    "flange" or "flange_blind" => "FLANGE",
+                    "instrument" or "instrument_gauge" => "INSTRUMENT",
+                    "olet" or "plug" or "tube_plug" or "cap" or "bulkhead_union" or "union" or "connector" => "FITTING",
+                    var t when t.StartsWith("reducer", StringComparison.OrdinalIgnoreCase) => "FITTING",
+                    _ => "VALVE"
+                };
                 var item = new ComponentItem
                 {
                     IrId = c.Id,
                     LineTag = pipe.LineTag,
                     Dn = c.Dn,
-                    Od = pipe.Od,
-                    Layer = BuildPlan.LayerName(options.LayerPattern, pipe.LineTag, c.Type == "flange" ? "FLANGE" : c.Type == "olet" || c.Type == "reducer" ? "FITTING" : "VALVE", c.Dn),
+                    Od = resolvedOd,
+                    Layer = BuildPlan.LayerName(options.LayerPattern, pipe.LineTag, layerKind, c.Dn),
                     Position = c.Position,
                     Axis = c.Axis,
                     Length = length,
@@ -130,9 +165,45 @@ namespace PipingAgent.Core.Build
                     Tag = c.Tag,
                     SourceHandles = c.Prov?.Sources.ToList() ?? new List<string>(),
                 };
-                Describe(item, c, pipe, plan);
+                Describe(item, c, pipe, plan, catalog, standard);
+                if (c.Type.StartsWith("reducer", StringComparison.OrdinalIgnoreCase))
+                {
+                    var dup = plan.Components.FirstOrDefault(p => p.Type.StartsWith("reducer", StringComparison.OrdinalIgnoreCase) && p.Position.DistanceTo(item.Position) < 60);
+                    if (dup != null)
+                    {
+                        var nodeH = model.Nodes.FirstOrDefault(n => n.Id == dup.IrId)?.Params is { } np && np.TryGetValue("H", out var hv) ? hv : 0.0;
+                        var wasClamped = nodeH > 0 && dup.Length < nodeH - 0.5;
+                        if (dup.IrId.StartsWith("node-", StringComparison.OrdinalIgnoreCase)) dup.IrId = item.IrId;
+                        if (!string.IsNullOrEmpty(item.Tag)) dup.Tag = item.Tag;
+                        if (item.Length > 0 && !wasClamped) dup.Length = item.Length;
+                        if (!dup.Dims.ContainsKey("DN_NEAR"))
+                        {
+                            foreach (var kv in item.Dims) dup.Dims[kv.Key] = kv.Value;
+                        }
+                        continue;
+                    }
+                }
                 plan.Components.Add(item);
-                if (!item.OverlapsPipe) SplitPipe(plan, pipe, item);
+                if (!item.OverlapsPipe && item.Subtype != "angle")
+                {
+                    SplitPipe(plan, pipe, item);
+                    if (item.Type == "reducer_eccentric" && item.Dims.TryGetValue("OFFSET", out var offVal) && offVal > 0 && pipe != null)
+                    {
+                        var axis = item.Axis.LengthSquared > 1e-12 ? item.Axis.Normalized() : Vector3.UnitX;
+                        var flatMode = item.Dims.TryGetValue("FLAT_SIDE", out var fsm) ? fsm : 1.0;
+                        var flatDir = BuildPorts.EccentricFlatDirection(axis, flatMode);
+                        var shiftedEnd = item.Position + flatDir * offVal;
+                        var shiftedPipe = plan.Pipes.FirstOrDefault(p => p != pipe &&
+                            (p.Start.DistanceTo(shiftedEnd) <= item.Length * 0.65 + 5.0 || p.End.DistanceTo(shiftedEnd) <= item.Length * 0.65 + 5.0));
+                        if (shiftedPipe != null)
+                        {
+                            var savedPos = item.Position;
+                            item.Position = shiftedEnd;
+                            SplitPipe(plan, shiftedPipe, item);
+                            item.Position = savedPos;
+                        }
+                    }
+                }
             }
 
             foreach (var eq in model.Equipment)
@@ -148,18 +219,35 @@ namespace PipingAgent.Core.Build
                     RotationDeg = eq.Geometry.RotationDeg,
                     SourceHandles = eq.Prov?.Sources.ToList() ?? new List<string>(),
                 };
-                var def = library?.Find(eq.Type) ?? library?.Find(EquipmentLibrary.GenericBox);
+                var def = library?.Find(eq.Type);
                 try
                 {
                     if (def != null)
                     {
                         foreach (var b in def.Body) item.Primitives.Add(Evaluate(b, eq.Geometry.Params));
                     }
-                    else
+                    else if (eq.Type == "instrument_gauge")
                     {
                         var p = eq.Geometry.Params;
-                        var h = p.TryGetValue("H", out var hh) ? hh : 2000;
-                        item.Primitives.Add(new PrimitiveItem { Shape = "box", Size = new[] { p.TryGetValue("L", out var l) ? l : 1000, p.TryGetValue("W", out var w) ? w : 1000, h }, Center = new[] { 0, 0, h / 2 } });
+                        var d = p.TryGetValue("D", out var dd) ? dd : 50.0;
+                        var h = p.TryGetValue("H", out var hh) ? hh : 35.0;
+                        var stemD = p.TryGetValue("d", out var sd) ? sd : 10.0;
+                        item.Primitives.Add(new PrimitiveItem { Shape = "cylinder", Size = new[] { stemD, stemD, 20.0 }, Center = new[] { 0, 0, 10.0 } });
+                        item.Primitives.Add(new PrimitiveItem { Shape = "cylinder", Size = new[] { d, d, h }, Center = new[] { 0, 0, 20.0 + h / 2 } });
+                    }
+                    else
+                    {
+                        var genericDef = library?.Find(EquipmentLibrary.GenericBox);
+                        if (genericDef != null)
+                        {
+                            foreach (var b in genericDef.Body) item.Primitives.Add(Evaluate(b, eq.Geometry.Params));
+                        }
+                        else
+                        {
+                            var p = eq.Geometry.Params;
+                            var h = p.TryGetValue("H", out var hh) ? hh : 2000;
+                            item.Primitives.Add(new PrimitiveItem { Shape = "box", Size = new[] { p.TryGetValue("L", out var l) ? l : 1000, p.TryGetValue("W", out var w) ? w : 1000, h }, Center = new[] { 0, 0, h / 2 } });
+                        }
                     }
 
                     plan.EquipmentItems.Add(item);
@@ -197,36 +285,65 @@ namespace PipingAgent.Core.Build
                     SourceHandles = st.Prov?.Sources.ToList() ?? new List<string>(),
                 });
             }
+
+            // Port-to-Port Assembly Architecture (ADR-0035): loại bỏ hoàn toàn khe hở bằng cách căn chỉnh pipe spools theo Port
+            PortToPortAssembler.Assemble(plan, model);
         }
 
         /// <summary>
         /// Chọn kiểu con và tra kích thước dựng hình từ <see cref="Catalog.ComponentDims"/>. Chiều dài trong IR giữ nguyên khi đã đọc từ kích thước
         /// hoặc danh mục; chỉ thay chiều dài mặc định bằng số danh mục. Côn thu hướng đầu nhỏ hay đầu lớn về phía ống đang nối theo DN ống đó.
         /// </summary>
-        private static void Describe(ComponentItem item, Component c, PipeItem pipe, BuildPlan plan)
+        private static void Describe(ComponentItem item, Component c, PipeItem pipe, BuildPlan plan, PipeCatalog? catalog, string? standard)
         {
             string Attr(string key) => c.Attributes != null && c.Attributes.TryGetValue(key, out var a) ? a.Value ?? string.Empty : string.Empty;
             var description = Attr("description").ToUpperInvariant();
             var lengthBy = c.Attributes != null && c.Attributes.TryGetValue("length", out var lb) ? lb.By : "default";
             var fromDefault = lengthBy == "default" || string.IsNullOrEmpty(lengthBy);
             int.TryParse(Attr("dn2"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var dn2);
+            if (dn2 == 0 && int.TryParse(Attr("dn_small"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var ds))
+            {
+                dn2 = ds;
+            }
 
             switch (c.Type)
             {
                 case "flange":
+                case "flange_blind":
                 {
-                    var f = Catalog.ComponentDims.Flange10K(c.Dn);
-                    item.Subtype = description.Contains("BLIND") || description.Contains("BL ") ? "blind" : "so";
-                    if (f != null)
+                    item.Subtype = (c.Type == "flange_blind" || description.Contains("BLIND") || description.Contains("BL ")) ? "blind" : (description.Contains("WN") ? "wn" : "so");
+                    var flgType = item.Subtype == "blind" ? "FLG_BL" : (item.Subtype == "wn" ? "FLG_WN" : "FLG_SO");
+                    var flgStd = standard ?? "ASME-B16.5";
+                    var catFlg = catalog?.Fitting(flgStd, flgType, c.Dn);
+                    if (catFlg.HasValue && catFlg.Value.Found)
                     {
-                        item.Dims["D"] = f.D;
-                        item.Dims["C"] = f.C;
-                        item.Dims["N"] = f.Bolts;
-                        item.Dims["HOLE"] = f.Hole;
-                        item.Dims["T"] = f.T;
-                        item.Dims["HUBOD"] = f.HubOd;
-                        item.Dims["RF"] = f.RaisedFace;
-                        if (fromDefault) item.Length = item.Subtype == "blind" ? f.T : f.HubLength;
+                        var dims = catFlg.Value.Value.Dims;
+                        if (dims.TryGetValue("OD", out var odVal)) item.Dims["D"] = odVal;
+                        if (dims.TryGetValue("BC", out var bcVal)) item.Dims["C"] = bcVal;
+                        if (dims.TryGetValue("tf", out var tfVal)) item.Dims["T"] = tfVal;
+                        if (dims.TryGetValue("L", out var lVal) && fromDefault) item.Length = lVal;
+                        else if (fromDefault) item.Length = item.Subtype == "blind" ? (dims.TryGetValue("tf", out var tVal) ? tVal : 20) : (item.Subtype == "wn" ? (dims.TryGetValue("L", out var ln) ? ln : 50) : (dims.TryGetValue("tf", out var tso) ? tso + 10 : 30));
+                        if (dims.TryGetValue("N", out var nVal)) item.Dims["N"] = nVal;
+                        else item.Dims["N"] = c.Dn >= 400 ? 16 : (c.Dn >= 250 ? 12 : (c.Dn >= 100 ? 8 : 4));
+                        if (dims.TryGetValue("hole", out var hVal)) item.Dims["HOLE"] = hVal;
+                        else item.Dims["HOLE"] = Math.Max(15, item.Dims.TryGetValue("D", out var dVal) ? dVal * 0.07 : 18);
+                        item.Dims["HUBOD"] = item.Od * 1.2;
+                        item.Dims["RF"] = (item.Dims.TryGetValue("C", out var cVal) ? cVal : 100) - item.Dims["HOLE"] - 6;
+                    }
+                    else
+                    {
+                        var f = Catalog.ComponentDims.Flange10K(c.Dn);
+                        if (f != null)
+                        {
+                            item.Dims["D"] = f.D;
+                            item.Dims["C"] = f.C;
+                            item.Dims["N"] = f.Bolts;
+                            item.Dims["HOLE"] = f.Hole;
+                            item.Dims["T"] = f.T;
+                            item.Dims["HUBOD"] = f.HubOd;
+                            item.Dims["RF"] = f.RaisedFace;
+                            if (fromDefault) item.Length = item.Subtype == "blind" ? f.T : f.HubLength;
+                        }
                     }
 
                     item.OverlapsPipe = item.Subtype == "so";
@@ -236,16 +353,36 @@ namespace PipingAgent.Core.Build
                 case "valve_butterfly":
                 {
                     item.Subtype = "wafer";
-                    var f = Catalog.ComponentDims.Flange10K(c.Dn);
-                    if (f != null)
+                    var flgStd = standard ?? "ASME-B16.5";
+                    var catFlg = catalog?.Fitting(flgStd, "FLG_SO", c.Dn);
+                    if (catFlg.HasValue && catFlg.Value.Found)
                     {
-                        item.Dims["D"] = f.D;
-                        item.Dims["C"] = f.C;
-                        item.Dims["HOLE"] = f.Hole;
+                        var dims = catFlg.Value.Value.Dims;
+                        if (dims.TryGetValue("OD", out var odVal)) item.Dims["D"] = odVal;
+                        if (dims.TryGetValue("BC", out var bcVal)) item.Dims["C"] = bcVal;
+                        if (dims.TryGetValue("hole", out var hVal)) item.Dims["HOLE"] = hVal;
+                    }
+                    else
+                    {
+                        var f = Catalog.ComponentDims.Flange10K(c.Dn);
+                        if (f != null)
+                        {
+                            item.Dims["D"] = f.D;
+                            item.Dims["C"] = f.C;
+                            item.Dims["HOLE"] = f.Hole;
+                        }
                     }
 
-                    var ff = Catalog.ComponentDims.ValveFaceToFace(c.Type, c.Dn);
-                    if (fromDefault && ff.HasValue) item.Length = ff.Value + 2 * Catalog.ComponentDims.Gasket;
+                    var vLookup = catalog?.FittingDim("ASME-B16.10", c.Type.ToUpperInvariant(), c.Dn, "L");
+                    if (fromDefault && vLookup.HasValue && vLookup.Value.Found)
+                    {
+                        item.Length = vLookup.Value.Value + 2 * Catalog.ComponentDims.Gasket;
+                    }
+                    else
+                    {
+                        var ff = Catalog.ComponentDims.ValveFaceToFace(c.Type, c.Dn);
+                        if (fromDefault && ff.HasValue) item.Length = ff.Value + 2 * Catalog.ComponentDims.Gasket;
+                    }
                     if (c.Attributes != null && c.Attributes.TryGetValue("branch", out var bd)) item.BranchDirection = ParseVector(bd.Value);
                     break;
                 }
@@ -255,31 +392,234 @@ namespace PipingAgent.Core.Build
                 case "valve_ball":
                 case "valve_check":
                 case "valve":
+                case "tube_ball_valve":
                 {
-                    item.Subtype = "flanged";
-                    var f = Catalog.ComponentDims.Flange10K(c.Dn);
-                    if (f != null)
+                    var isTubing = Catalog.ComponentDims.IsTubing(pipe.LineTag, standard)
+                        || c.Type == "tube_ball_valve"
+                        || description.Contains("COMPRESSION")
+                        || description.Contains("HYLOK")
+                        || description.Contains("SWAGELOK")
+                        || (c.Dn > 0 && c.Dn <= 25 && Math.Abs(item.Od - Catalog.ComponentDims.TubingOd(c.Dn)) < 1.0 && Math.Abs(item.Od - Catalog.ComponentDims.PipeOd(c.Dn)) > 2.0);
+                    if (isTubing)
                     {
-                        item.Dims["D"] = f.D;
-                        item.Dims["T"] = f.T;
+                        item.Type = "tube_ball_valve";
+                        item.Subtype = "compression";
+                        if (c.Dn > 0) item.Od = Catalog.ComponentDims.TubingOd(c.Dn);
+
+                        // TIER 2: Tìm kiếm theo part number trùng DN từ BOM trước, sau đó tra theo (HYLOK-SPEC, TUBE_BALL_VALVE, DN)
+                        var partNo = Attr("part_number");
+                        if (string.IsNullOrEmpty(partNo))
+                        {
+                            var desc = Attr("description");
+                            var m = System.Text.RegularExpressions.Regex.Match(desc, @"(HB1H-\w+|CTA-\w+|CTR-\w+|CR-\w+|CPA-\w+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                            if (m.Success) partNo = m.Groups[1].Value;
+                        }
+
+                        var catLookup = !string.IsNullOrEmpty(partNo) ? catalog?.FindByPartNumber(partNo) : null;
+                        if (catLookup.HasValue && catLookup.Value.Found && catLookup.Value.Value.Dn > 0 && c.Dn > 0 && catLookup.Value.Value.Dn != c.Dn)
+                        {
+                            catLookup = null; // Tránh áp mã của DN khác (như HB1H-4T DN8 cho ống DN6 hay DN20)
+                        }
+                        if (!catLookup.HasValue || !catLookup.Value.Found)
+                        {
+                            catLookup = catalog?.Fitting("HYLOK-SPEC", "TUBE_BALL_VALVE", c.Dn);
+                        }
+
+                        if (catLookup.HasValue && catLookup.Value.Found)
+                        {
+                            var dims = catLookup.Value.Value.Dims;
+                            foreach (var kv in dims) item.Dims[kv.Key] = kv.Value;
+                            if (fromDefault && dims.TryGetValue("L", out var lVal)) item.Length = lVal;
+                            else if (fromDefault) item.Length = dims.TryGetValue("BODY_LEN", out var bl) ? bl : Math.Round(Math.Max(item.Od * 5.0, 35.0), 1);
+                            item.Dims["BODY_OD"] = dims.TryGetValue("BODY_OD", out var bo) ? bo : (dims.TryGetValue("G", out var g) ? g : Math.Round(item.Od * 1.45, 2));
+                            item.Dims["STEM_H"] = dims.TryGetValue("STEM_H", out var sh) ? sh : (dims.TryGetValue("H", out var h) ? h : Math.Round(Math.Max(item.Od * 1.5, 10.0), 2));
+                            item.Dims["HANDLE_LEN"] = dims.TryGetValue("HANDLE_LEN", out var hl) ? hl : (dims.TryGetValue("F", out var f) ? f : Math.Round(Math.Max(item.Od * 2.8, 22.0), 2));
+                            item.Dims["NUT_OD"] = dims.TryGetValue("NUT_OD", out var no) ? no : (dims.TryGetValue("P", out var p) ? p : Math.Round(item.Od * 1.25, 2));
+                        }
+                        else
+                        {
+                            // TIER 3 Fallback tỷ lệ thuận theo item.Od (tuyệt đối không gán hằng số 18mm/75mm cố định cho mọi cỡ)
+                            item.Dims["BODY_OD"] = Math.Round(item.Od * 1.45, 2);
+                            item.Dims["STEM_H"] = Math.Round(Math.Max(item.Od * 1.5, 10.0), 2);
+                            item.Dims["HANDLE_LEN"] = Math.Round(Math.Max(item.Od * 2.8, 22.0), 2);
+                            item.Dims["NUT_OD"] = Math.Round(item.Od * 1.25, 2);
+                            if (fromDefault) item.Length = Math.Round(Math.Max(item.Od * 5.0, 35.0), 1);
+                        }
+
+                        if (c.Attributes != null && c.Attributes.TryGetValue("branch", out var bd)) item.BranchDirection = ParseVector(bd.Value);
+                        break;
                     }
 
-                    var ff = Catalog.ComponentDims.ValveFaceToFace(c.Type, c.Dn);
-                    if (fromDefault && ff.HasValue) item.Length = ff.Value;
-                    if (c.Attributes != null && c.Attributes.TryGetValue("branch", out var bd)) item.BranchDirection = ParseVector(bd.Value);
+                    var hasFlangeKw = description.Contains("FLG") || description.Contains("FLANGE")
+                        || System.Text.RegularExpressions.Regex.IsMatch(description, @"\b(RF|FF|RJ|WN|SO|150#|300#|600#|10K|20K)\b");
+                    var hasCompactKw = description.Contains("NPT") || description.Contains("THD") || description.Contains("THREAD")
+                        || description.Contains("SCREW") || description.Contains("SCRD") || description.Contains("SOCKET")
+                        || System.Text.RegularExpressions.Regex.IsMatch(description, @"\bSW\b");
+
+                    if (hasCompactKw || (!hasFlangeKw && c.Dn > 0 && c.Dn <= 50))
+                    {
+                        item.Subtype = (description.Contains("SOCKET") || System.Text.RegularExpressions.Regex.IsMatch(description, @"\bSW\b")) ? "socket_weld" : "threaded";
+                        item.Dims["BODY_OD"] = Math.Round(item.Od * 1.45, 1);
+                        item.Dims["NUT_OD"] = Math.Round(item.Od * 1.25, 1);
+                        if (fromDefault)
+                        {
+                            var catSmall = catalog?.FittingDim("ASME-B16.10", c.Type.ToUpperInvariant(), c.Dn, "L");
+                            item.Length = (catSmall.HasValue && catSmall.Value.Found) ? catSmall.Value.Value : Math.Round(Math.Max(item.Od * 3.0, 50.0), 1);
+                        }
+                        if (c.Attributes != null && c.Attributes.TryGetValue("branch", out var bdCompact)) item.BranchDirection = ParseVector(bdCompact.Value);
+                        break;
+                    }
+
+                    item.Subtype = "flanged";
+                    var flgStd = standard ?? "ASME-B16.5";
+                    var catFlg = catalog?.Fitting(flgStd, "FLG_SO", c.Dn);
+                    if (catFlg.HasValue && catFlg.Value.Found)
+                    {
+                        if (catFlg.Value.Value.Dims.TryGetValue("OD", out var odVal)) item.Dims["D"] = odVal;
+                        if (catFlg.Value.Value.Dims.TryGetValue("tf", out var tfVal)) item.Dims["T"] = tfVal;
+                    }
+                    else
+                    {
+                        var f = Catalog.ComponentDims.Flange10K(c.Dn);
+                        if (f != null)
+                        {
+                            item.Dims["D"] = f.D;
+                            item.Dims["T"] = f.T;
+                        }
+                        else
+                        {
+                            item.Dims["D"] = Math.Round(Math.Max(item.Od * 1.8, 35.0), 1);
+                            item.Dims["T"] = Math.Round(Math.Max(8.0, item.Od * 0.09), 1);
+                        }
+                    }
+
+                    var vLookup = catalog?.FittingDim("ASME-B16.10", c.Type.ToUpperInvariant(), c.Dn, "L");
+                    if (fromDefault && vLookup.HasValue && vLookup.Value.Found)
+                    {
+                        item.Length = vLookup.Value.Value;
+                    }
+                    else
+                    {
+                        var ff = Catalog.ComponentDims.ValveFaceToFace(c.Type, c.Dn);
+                        if (fromDefault && ff.HasValue) item.Length = ff.Value;
+                    }
+                    if (c.Attributes != null && c.Attributes.TryGetValue("branch", out var bd2)) item.BranchDirection = ParseVector(bd2.Value);
+                    break;
+                }
+
+                case "valve_relief":
+                {
+                    var isTubing = Catalog.ComponentDims.IsTubing(pipe.LineTag, standard)
+                        || (c.Dn > 0 && c.Dn <= 25 && Math.Abs(item.Od - Catalog.ComponentDims.TubingOd(c.Dn)) < 1.0 && Math.Abs(item.Od - Catalog.ComponentDims.PipeOd(c.Dn)) > 2.0);
+                    item.Type = "valve_relief";
+                    if (c.Dn > 0) item.Od = isTubing ? Catalog.ComponentDims.TubingOd(c.Dn) : Catalog.ComponentDims.PipeOd(c.Dn);
+                    if (string.Equals(Attr("subtype"), "angle", StringComparison.OrdinalIgnoreCase))
+                    {
+                        item.Subtype = "angle";
+                        var outDn = dn2 > 0 ? dn2 : c.Dn;
+                        var outOd = isTubing ? Catalog.ComponentDims.TubingOd(outDn) : Catalog.ComponentDims.PipeOd(outDn);
+                        var leg = double.TryParse(Attr("leg"), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedLeg) && parsedLeg > 0
+                            ? parsedLeg : Math.Max(item.Length * 0.5, 22.0);
+                        item.Dims["LEG"] = leg;
+                        item.Dims["DN_OUT"] = outDn;
+                        item.Dims["OD_OUT"] = outOd;
+                        item.Dims["BODY_OD"] = Math.Round(Math.Max(Math.Max(item.Od, outOd) * 1.55, 16.0), 1);
+                        item.Dims["STEM_H"] = Math.Round(Math.Max(Math.Max(item.Od, outOd) * 2.6, 32.0), 1);
+                        if (fromDefault) item.Length = Math.Round(leg * 2.0, 1);
+                    }
+                    else
+                    {
+                        item.Subtype = isTubing ? "compression" : "flanged";
+                        item.Dims["BODY_OD"] = Math.Round(Math.Max(item.Od * 1.55, 12.0), 1);
+                        item.Dims["STEM_H"] = Math.Round(Math.Max(item.Od * 2.4, 22.0), 1);
+                        if (fromDefault) item.Length = isTubing ? Math.Round(Math.Max(item.Od * 4.5, 32.0), 1) : Math.Round(Math.Max(item.Od * 2.5, c.Dn * 2.0 + 40.0), 1);
+                    }
+                    if (c.Attributes != null && c.Attributes.TryGetValue("branch", out var bdRelief)) item.BranchDirection = ParseVector(bdRelief.Value);
+                    break;
+                }
+
+                case "instrument":
+                case "instrument_gauge":
+                {
+                    var isTubing = Catalog.ComponentDims.IsTubing(pipe.LineTag, standard);
+                    item.Type = "instrument";
+                    item.Subtype = "threaded";
+                    if (c.Dn > 0) item.Od = isTubing ? Catalog.ComponentDims.TubingOd(c.Dn) : Catalog.ComponentDims.PipeOd(c.Dn);
+                    var dialD = Math.Max(50.0, Math.Min(100.0, item.Od * 2.5));
+                    item.Dims["DIAL_D"] = dialD;
+                    item.Dims["DIAL_T"] = Math.Max(16.0, dialD * 0.3);
+                    item.Dims["STEM_H"] = Math.Max(30.0, item.Od * 1.8);
+                    item.Dims["STEM_OD"] = Math.Max(8.0, item.Od * 0.7);
+                    item.Dims["HEX_OD"] = Math.Max(item.Od * 1.4, 14.0);
+                    if (fromDefault) item.Length = 35.0;
+                    if (c.Attributes != null && c.Attributes.TryGetValue("branch", out var bdInst)) item.BranchDirection = ParseVector(bdInst.Value);
                     break;
                 }
 
                 case "reducer":
+                case "reducer_eccentric":
+                case "reducer_concentric":
                 {
-                    var large = Catalog.ComponentDims.PipeOd(c.Dn);
-                    var small = dn2 > 0 ? Catalog.ComponentDims.PipeOd(dn2) : large * 0.75;
-                    // Đầu nào cùng cỡ với ống đang nối thì đầu đó chạm ống.
-                    var nearIsSmall = dn2 > 0 && pipe.Dn == dn2;
-                    item.Dims["ODNEAR"] = nearIsSmall ? small : large;
-                    item.Dims["ODFAR"] = nearIsSmall ? large : small;
-                    var h = Catalog.ComponentDims.ConcentricReducerLength(Math.Max(c.Dn, dn2));
-                    if (fromDefault && h.HasValue) item.Length = h.Value;
+                    var isTubing = Catalog.ComponentDims.IsTubing(pipe.LineTag, standard);
+                    var std = standard ?? (isTubing ? "ASTM-TUBING" : "ASME-B16.9");
+                    var pipeStd = isTubing ? "ASTM-TUBING" : "ASME-B36.10";
+                    var largeDn = Math.Max(c.Dn, dn2);
+                    var smallDn = Math.Min(c.Dn, dn2 > 0 ? dn2 : c.Dn);
+                    if (smallDn <= 0 || smallDn == largeDn) smallDn = (int)Math.Round(largeDn * 0.7);
+
+                    var largeOd = catalog?.PipeOd(pipeStd, largeDn);
+                    var large = (largeOd.HasValue && largeOd.Value.Found) ? largeOd.Value.Value : (isTubing ? Catalog.ComponentDims.TubingOd(largeDn) : Catalog.ComponentDims.PipeOd(largeDn));
+                    var smallOd = catalog?.PipeOd(pipeStd, smallDn);
+                    var small = (smallOd.HasValue && smallOd.Value.Found) ? smallOd.Value.Value : (isTubing ? Catalog.ComponentDims.TubingOd(smallDn) : Catalog.ComponentDims.PipeOd(smallDn));
+
+                    // Axis luôn định hướng từ đầu lớn (posUp) về đầu nhỏ (posDown), tức Port A (-axis) = đầu lớn, Port B (+axis) = đầu nhỏ.
+                    var taper = Attr("taper");
+                    var isSmallToLarge = taper == "B_to_A";
+                    item.Dims["ODNEAR"] = isSmallToLarge ? small : large;
+                    item.Dims["ODFAR"] = isSmallToLarge ? large : small;
+                    item.Dims["DN_NEAR"] = isSmallToLarge ? smallDn : largeDn;
+                    item.Dims["DN_FAR"] = isSmallToLarge ? largeDn : smallDn;
+
+                    var subtype = Attr("subtype");
+                    if (string.Equals(subtype, "eccentric", StringComparison.OrdinalIgnoreCase) || c.Type == "reducer_eccentric")
+                    {
+                        item.Subtype = "eccentric";
+                        item.Type = "reducer_eccentric";
+                        var offsetStr = Attr("offset");
+                        double offsetVal;
+                        if (double.TryParse(offsetStr, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedOff) && parsedOff > 0)
+                        {
+                            offsetVal = parsedOff;
+                        }
+                        else
+                        {
+                            offsetVal = Math.Abs(large - small) / 2.0;
+                        }
+                        item.Dims["OFFSET"] = offsetVal;
+                        var flatSide = Attr("flat_side")?.ToLowerInvariant() ?? "down";
+                        item.Dims["FLAT_SIDE"] = flatSide == "up" ? 2.0 : 1.0;
+                    }
+
+                    if (fromDefault)
+                    {
+                        if (isTubing)
+                        {
+                            item.Length = 35.0;
+                        }
+                        else
+                        {
+                            var hLookup = catalog?.FittingDim(std, "RED", largeDn, "H", smallDn);
+                            if (hLookup.HasValue && hLookup.Value.Found)
+                            {
+                                item.Length = hLookup.Value.Value;
+                            }
+                            else
+                            {
+                                var h = Catalog.ComponentDims.ConcentricReducerLength(largeDn);
+                                item.Length = h ?? Math.Round(largeDn * 0.75 + 50.0);
+                            }
+                        }
+                    }
                     break;
                 }
 
@@ -296,6 +636,69 @@ namespace PipingAgent.Core.Build
                     item.BranchDirection = branchDir ?? (pipe.Dn == branchDn ? AwayFrom(pipe, c.Position) : (Vector3?)null);
                     item.Length = item.Dims["BOSSLEN"];
                     item.OverlapsPipe = true;
+                    break;
+                }
+
+                case "plug":
+                case "tube_plug":
+                case "cap":
+                {
+                    var isTubing = Catalog.ComponentDims.IsTubing(pipe.LineTag, standard) || c.Type == "tube_plug";
+                    item.Type = isTubing ? "tube_plug" : "cap";
+                    item.Subtype = "compression";
+                    if (c.Dn > 0) item.Od = isTubing ? Catalog.ComponentDims.TubingOd(c.Dn) : Catalog.ComponentDims.PipeOd(c.Dn);
+                    item.Dims["BODY_OD"] = isTubing ? Math.Max(item.Od * 1.35, 16.0) : Math.Max(item.Od * 1.2, 25.0);
+                    item.Length = isTubing ? 18.0 : 25.0;
+                    break;
+                }
+
+                case "bulkhead_union":
+                {
+                    item.Type = "bulkhead_union";
+                    item.Subtype = "compression";
+                    if (c.Dn > 0) item.Od = Catalog.ComponentDims.TubingOd(c.Dn);
+                    item.Dims["NUT_OD"] = Math.Max(item.Od * 1.8, 22.0);
+                    item.Length = 28.0;
+                    break;
+                }
+
+                case "spectacle_blind":
+                {
+                    item.Type = "spectacle_blind";
+                    item.Subtype = "sandwich";
+                    var flgStd = standard ?? "ASME-B16.5";
+                    var catFlg = catalog?.Fitting(flgStd, "FLG_SO", c.Dn);
+                    var dVal = catFlg.HasValue && catFlg.Value.Found && catFlg.Value.Value.Dims.TryGetValue("OD", out var od) ? od : (item.Od * 1.8);
+                    item.Dims["D"] = dVal;
+                    if (fromDefault) item.Length = 15.0;
+                    break;
+                }
+
+                case "strainer":
+                {
+                    item.Type = "strainer";
+                    item.Subtype = "y_strainer";
+                    item.Dims["D"] = item.Od * 1.65;
+                    if (fromDefault) item.Length = Math.Max(item.Od * 3.5, c.Dn * 1.5);
+                    if (c.Attributes != null && c.Attributes.TryGetValue("branch", out var bd)) item.BranchDirection = ParseVector(bd.Value);
+                    break;
+                }
+
+                case "union":
+                {
+                    item.Type = "union";
+                    item.Subtype = "threaded_or_sw";
+                    item.Dims["NUT_OD"] = item.Od * 1.4;
+                    if (fromDefault) item.Length = Math.Round(Math.Max(item.Od * 2.2, 24.0), 1);
+                    break;
+                }
+
+                case "expansion_joint":
+                {
+                    item.Type = "expansion_joint";
+                    item.Subtype = "bellows";
+                    item.Dims["BELLOWS_OD"] = item.Od * 1.35;
+                    if (fromDefault) item.Length = Math.Max(150, c.Dn * 1.2);
                     break;
                 }
             }
@@ -342,17 +745,43 @@ namespace PipingAgent.Core.Build
             plan.Pipes.Remove(pipe);
             if (before > 0.01)
             {
-                plan.Pipes.Add(Clone(pipe, pipe.IrId + "-a", pipe.Start, pipe.Start + dir * before));
+                var dnA = pipe.Dn;
+                var odA = pipe.Od;
+                if (c.Type.StartsWith("reducer", StringComparison.OrdinalIgnoreCase) && c.Dims.TryGetValue("DN_NEAR", out var dnNear) && c.Dims.TryGetValue("DN_FAR", out var dnFar))
+                {
+                    // Port A (NEAR) ở hướng -c.Axis, Port B (FAR) ở hướng +c.Axis
+                    // pA ở phía pipe.Start (hướng -dir từ c.Position).
+                    // Nếu dir.Dot(c.Axis) >= 0: -dir cùng chiều -c.Axis => pA nối Port A (NEAR), pB nối Port B (FAR)
+                    // Nếu dir.Dot(c.Axis) < 0: -dir cùng chiều +c.Axis => pA nối Port B (FAR), pB nối Port A (NEAR)
+                    var alongAxis = dir.Dot(c.Axis) >= 0;
+                    dnA = alongAxis ? (int)dnNear : (int)dnFar;
+                    odA = alongAxis ? (c.Dims.TryGetValue("ODNEAR", out var on) ? on : pipe.Od) : (c.Dims.TryGetValue("ODFAR", out var of) ? of : pipe.Od);
+                }
+                var pA = Clone(pipe, pipe.IrId + "-a", pipe.Start, pipe.Start + dir * before);
+                pA.Dn = dnA;
+                pA.Od = odA;
+                plan.Pipes.Add(pA);
             }
 
             if (after > 0.01)
             {
-                plan.Pipes.Add(Clone(pipe, pipe.IrId + "-b", pipe.Start + dir * (t + half), pipe.End));
+                var dnB = pipe.Dn;
+                var odB = pipe.Od;
+                if (c.Type.StartsWith("reducer", StringComparison.OrdinalIgnoreCase) && c.Dims.TryGetValue("DN_NEAR", out var dnNear) && c.Dims.TryGetValue("DN_FAR", out var dnFar))
+                {
+                    var alongAxis = dir.Dot(c.Axis) >= 0;
+                    dnB = alongAxis ? (int)dnFar : (int)dnNear;
+                    odB = alongAxis ? (c.Dims.TryGetValue("ODFAR", out var of) ? of : pipe.Od) : (c.Dims.TryGetValue("ODNEAR", out var on) ? on : pipe.Od);
+                }
+                var pB = Clone(pipe, pipe.IrId + "-b", pipe.Start + dir * (t + half), pipe.End);
+                pB.Dn = dnB;
+                pB.Od = odB;
+                plan.Pipes.Add(pB);
             }
 
-            if (before <= 0.01 || after <= 0.01)
+            if (before <= 0.01 && after <= 0.01)
             {
-                plan.Skipped.Add($"{c.IrId}: cấu kiện chồng lên đầu đoạn ống {pipe.IrId}");
+                plan.Skipped.Add($"{c.IrId}: cấu kiện dài hơn toàn bộ đoạn ống {pipe.IrId}");
             }
         }
 

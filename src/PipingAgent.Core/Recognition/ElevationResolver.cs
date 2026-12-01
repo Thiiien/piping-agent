@@ -77,11 +77,25 @@ namespace PipingAgent.Core.Recognition
             return r;
         }
 
-        public static double? OuterDiameter(int dn, PipeCatalog? catalog, ConventionProfile profile)
+        public static double? OuterDiameter(int dn, PipeCatalog? catalog, ConventionProfile profile, string? lineTag = null)
         {
-            if (dn <= 0 || catalog == null || profile.PipeStandard == null) return null;
-            var od = catalog.PipeOd(profile.PipeStandard, dn);
-            return od.Found ? od.Value : (double?)null;
+            if (dn <= 0) return null;
+            var isTubing = Catalog.ComponentDims.IsTubing(lineTag, profile?.PipeStandard);
+            if (isTubing)
+            {
+                if (catalog != null)
+                {
+                    var od = catalog.PipeOd("ASTM-TUBING", dn);
+                    if (od.Found) return od.Value;
+                }
+                return Catalog.ComponentDims.TubingOd(dn);
+            }
+            if (catalog != null && profile?.PipeStandard != null)
+            {
+                var od = catalog.PipeOd(profile.PipeStandard, dn);
+                if (od.Found) return od.Value;
+            }
+            return Catalog.ComponentDims.PipeOd(dn);
         }
     }
 }

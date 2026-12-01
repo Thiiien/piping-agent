@@ -1,3 +1,4 @@
+using PipingAgent.Core.Build;
 using PipingAgent.Core.Catalog;
 using PipingAgent.Core.Geometry;
 using PipingAgent.Core.Graph;
@@ -268,5 +269,212 @@ public class BuildPlanTests
         Assert.Equal(3500 - 2 * 229, plan.Pipes.Single(p => p.IrId == "seg-003").Length, 6);
         Assert.Equal(new[] { "X-P-1011-ELBOW", "X-P-1011-PIPE" }, plan.Layers);
         Assert.Equal("A1_B_2", PipingAgent.Core.Build.BuildPlan.Sanitize("A1 B/2"));
+    }
+
+    [Fact]
+    public void AddExtras_WithFlangeAndValve_UsesCatalogDims()
+    {
+        var catalog = CatalogFiles.LoadDirectory(Path.Combine(AppContext.BaseDirectory, "catalog"));
+        var model = new PipingModel();
+        model.Lines.Add(new PipingAgent.Core.Ir.Line { Id = "line-001", Tag = "P-1001" });
+        model.Runs.Add(new Run
+        {
+            Id = "run-001",
+            LineId = "line-001",
+            Dn = 100,
+            Elevation = new Elevation { Raw = 0, Datum = ElevationDatum.CL },
+            PlanPoints = new List<Point2> { new(0, 0), new(5000, 0) },
+            Prov = new Provenance { Sources = new List<string> { "S1" } }
+        });
+        var profile = new ConventionProfile { Id = "t", PipeStandard = "ASME-B36.10", FittingStandard = "ASME-B16.9" };
+        new GraphBuilder(profile, catalog).Build(model);
+
+        // Add a gate valve and a weld-neck flange onto segment seg-001
+        model.Components.Add(new Component
+        {
+            Id = "cmp-001",
+            SegmentId = "seg-001",
+            Type = "valve_gate",
+            Dn = 100,
+            Position = new Point3(1500, 0, 0),
+            Axis = new Vector3(1, 0, 0)
+        });
+        model.Components.Add(new Component
+        {
+            Id = "cmp-002",
+            SegmentId = "seg-001",
+            Type = "flange",
+            Dn = 100,
+            Position = new Point3(3000, 0, 0),
+            Axis = new Vector3(1, 0, 0),
+            Attributes = new Dictionary<string, AttributeValue>
+            {
+                ["description"] = new AttributeValue { Value = "FLANGE WN 150#" }
+            }
+        });
+
+        var plan = PipingAgent.Core.Build.BuildPlan.FromModel(model, new PipingAgent.Core.Build.BuildOptions());
+        plan.AddExtras(model, new PipingAgent.Core.Build.BuildOptions(), null, 300, catalog, "ASME-B16.5");
+
+        Assert.Equal(2, plan.Components.Count);
+
+        var valve = plan.Components.Single(c => c.IrId == "cmp-001");
+        // ASME B16.10 gate valve DN100 face-to-face L = 229 mm
+        Assert.Equal(229, valve.Length);
+        Assert.Equal("flanged", valve.Subtype);
+
+        var flange = plan.Components.Single(c => c.IrId == "cmp-002");
+        // ASME B16.5 Class 150 DN100: OD = 229, tf = 23.9, L = 76, BC = 190.5
+        Assert.Equal("wn", flange.Subtype);
+        Assert.Equal(229, flange.Dims["D"]);
+        Assert.Equal(23.9, flange.Dims["T"]);
+        Assert.Equal(190.5, flange.Dims["C"]);
+        Assert.Equal(76, flange.Length);
+    }
+
+    [Fact]
+    public void Reducer_node_recognition_and_build_plan()
+    {
+        var catalog = CatalogFiles.LoadDirectory(Path.Combine(AppContext.BaseDirectory, "catalog"));
+        var profile = new ConventionProfile { Id = "t", PipeStandard = "ASME-B36.10", FittingStandard = "ASME-B16.9" };
+        var model = new PipingModel();
+        model.Lines.Add(new PipingAgent.Core.Ir.Line { Id = "line-001", Tag = "150A-TEST" });
+        model.Runs.Add(new Run
+        {
+            Id = "run-001",
+            LineId = "line-001",
+            Dn = 150,
+            Elevation = new Elevation { Raw = 600, Datum = ElevationDatum.CL },
+            PlanPoints = new List<Point2> { new(0, 0), new(2000, 0) },
+            Prov = new Provenance { Sources = new List<string> { "A" } }
+        });
+        model.Runs.Add(new Run
+        {
+            Id = "run-002",
+            LineId = "line-001",
+            Dn = 100,
+            Elevation = new Elevation { Raw = 600, Datum = ElevationDatum.CL },
+            PlanPoints = new List<Point2> { new(2000, 0), new(4000, 0) },
+            Prov = new Provenance { Sources = new List<string> { "B" } }
+        });
+
+        var stats = new GraphBuilder(profile, catalog).Build(model);
+
+        // Nút tại (2000, 0, 600) nối DN150 và DN100 -> Phải là NodeKind.Reducer!
+        var redNode = Assert.Single(model.Nodes, n => n.Kind == NodeKind.Reducer);
+        Assert.Equal(2000, redNode.Position.X);
+        Assert.Equal(140, redNode.Params!["H"]); // ASME B16.9 RED DN150x100 H = 140 mm
+        Assert.Equal(150, redNode.Params["dnLarge"]);
+        Assert.Equal(100, redNode.Params["dnSmall"]);
+
+        // BuildPlan: phải tạo ComponentItem loại reducer với chiều dài H=140
+        var plan = PipingAgent.Core.Build.BuildPlan.FromModel(model, new PipingAgent.Core.Build.BuildOptions());
+        var redComp = Assert.Single(plan.Components, c => c.Type == "reducer");
+        Assert.Equal(140, redComp.Length);
+        Assert.True(redComp.Dims.ContainsKey("ODNEAR"));
+        Assert.True(redComp.Dims.ContainsKey("ODFAR"));
+
+        // Ống phải được cắt trừ tiếp tuyến phụ kiện (H/2 = 70 mm mỗi bên)
+        Assert.Equal(2, plan.Pipes.Count);
+        var pLarge = plan.Pipes.Single(p => p.Dn == 150);
+        var pSmall = plan.Pipes.Single(p => p.Dn == 100);
+        Assert.Equal(2000 - 70, pLarge.End.X, 1);
+        Assert.Equal(2000 + 70, pSmall.Start.X, 1);
+    }
+
+    [Theory]
+    [InlineData("1/8\"T-INST-01", 6, "tube_ball_valve", "compression", 3.18, 12.0)]
+    [InlineData("1/4\"T-INST-01", 8, "tube_ball_valve", "compression", 6.35, 16.0)]
+    [InlineData("1/2\"T-INST-01", 15, "tube_ball_valve", "compression", 12.7, 22.0)]
+    [InlineData("2\"-PROC-01", 50, "valve_gate", "threaded", 60.3, 87.4)]
+    [InlineData("6\"-PROC-01", 150, "valve_gate", "flanged", 168.3, 279.0)]
+    public void AddExtras_ValveSizing_ScalesProportionallyAcrossAllDns(string lineTag, int dn, string compType, string expectedSubtype, double expectedOd, double expectedMaxEnvelopeDia)
+    {
+        var catalog = CatalogFiles.LoadDirectory(Path.Combine(AppContext.BaseDirectory, "catalog"));
+        var profile = new ConventionProfile { Id = "t", PipeStandard = "ASME-B36.10", FittingStandard = "ASME-B16.9" };
+        var model = new PipingModel();
+        model.Lines.Add(new PipingAgent.Core.Ir.Line { Id = "line-001", Tag = lineTag });
+        model.Runs.Add(new Run
+        {
+            Id = "run-001",
+            LineId = "line-001",
+            Dn = dn,
+            Elevation = new Elevation { Raw = 0, Datum = ElevationDatum.CL },
+            PlanPoints = new List<Point2> { new(0, 0), new(2000, 0) },
+            Prov = new Provenance { Sources = new List<string> { "S1" } }
+        });
+        new GraphBuilder(profile, catalog).Build(model);
+
+        model.Components.Add(new Component
+        {
+            Id = "cmp-v1",
+            SegmentId = "seg-001",
+            Type = compType,
+            Dn = dn,
+            Position = new Point3(1000, 0, 0),
+            Axis = new Vector3(1, 0, 0)
+        });
+
+        var plan = PipingAgent.Core.Build.BuildPlan.FromModel(model, new PipingAgent.Core.Build.BuildOptions());
+        plan.AddExtras(model, new PipingAgent.Core.Build.BuildOptions(), null, 300, catalog, "ASME-B16.5");
+
+        var v = Assert.Single(plan.Components);
+        Assert.Equal(expectedSubtype, v.Subtype);
+        Assert.Equal(expectedOd, v.Od, 1);
+        var envDia = v.Dims.TryGetValue("BODY_OD", out var bo) ? bo : (v.Dims.TryGetValue("D", out var d) ? d : 0);
+        Assert.True(envDia > v.Od && envDia <= expectedMaxEnvelopeDia + 1.0, $"DN{dn} ({lineTag}): envelope {envDia} exceeds cap {expectedMaxEnvelopeDia} for pipe OD {v.Od}");
+    }
+
+    [Fact]
+    public void BuildPlan_UnequalElbowTrim_ClosesGapFlush()
+    {
+        var model = new PipingModel();
+        model.Lines.Add(new PipingAgent.Core.Ir.Line { Id = "line-001", Tag = "1/2\"T-AIR-001" });
+        model.Nodes.Add(new Node { Id = "n-start", Position = new Point3(0, 0, 0), Kind = NodeKind.OpenEnd, Segments = new List<string> { "seg-1" } });
+        model.Nodes.Add(new Node
+        {
+            Id = "n-corner",
+            Position = new Point3(117.78, 0, 0),
+            Kind = NodeKind.Elbow,
+            Segments = new List<string> { "seg-1", "seg-2" },
+            Params = new Dictionary<string, double> { ["angle"] = 135, ["radius"] = 45, ["centerToEnd"] = 108.64 },
+        });
+        model.Nodes.Add(new Node { Id = "n-end", Position = new Point3(117.78, 365, 0), Kind = NodeKind.OpenEnd, Segments = new List<string> { "seg-2" } });
+        model.Segments.Add(new Segment { Id = "seg-1", LineId = "line-001", NodeA = "n-start", NodeB = "n-corner", Dn = 15, Od = 12.7, Length = 117.78, TrimA = 34.5, TrimB = 83.28 });
+        model.Segments.Add(new Segment { Id = "seg-2", LineId = "line-001", NodeA = "n-corner", NodeB = "n-end", Dn = 15, Od = 12.7, Length = 365.0, TrimA = 108.64, TrimB = 0 });
+
+        var plan = PipingAgent.Core.Build.BuildPlan.FromModel(model, new PipingAgent.Core.Build.BuildOptions());
+        var elbow = Assert.Single(plan.Elbows);
+        var pipe = Assert.Single(plan.Pipes);
+
+        Assert.Equal(83.28, elbow.Corner.DistanceTo(elbow.TangentA), 2);
+        Assert.Equal(83.28, elbow.Corner.DistanceTo(elbow.TangentB), 2);
+        Assert.True(pipe.Start.DistanceTo(elbow.TangentB) < 0.01, $"Expected pipe start flush with elbow TangentB, gap was {pipe.Start.DistanceTo(elbow.TangentB)}");
+    }
+
+    [Fact]
+    public void PortToPortAssembler_ShortStubNextToReducer_DoesNotReversePipeThroughFitting()
+    {
+        var model = new PipingModel();
+        model.Lines.Add(new PipingAgent.Core.Ir.Line { Id = "line-001", Tag = "1/2\"T-GHe-001" });
+        model.Nodes.Add(new Node { Id = "n-open", Position = new Point3(100, 0, 0), Kind = NodeKind.OpenEnd, Segments = new List<string> { "seg-1" } });
+        model.Nodes.Add(new Node
+        {
+            Id = "n-red",
+            Position = new Point3(50, 0, 0),
+            Kind = NodeKind.Reducer,
+            Segments = new List<string> { "seg-1", "seg-2" },
+            Params = new Dictionary<string, double> { ["H"] = 38.1, ["dnLarge"] = 15, ["dnSmall"] = 8 },
+        });
+        model.Nodes.Add(new Node { Id = "n-far", Position = new Point3(-100, 0, 0), Kind = NodeKind.OpenEnd, Segments = new List<string> { "seg-2" } });
+        model.Segments.Add(new Segment { Id = "seg-1", LineId = "line-001", NodeA = "n-open", NodeB = "n-red", Dn = 15, Od = 12.7, Length = 50, TrimA = 0, TrimB = 19.05 });
+        model.Segments.Add(new Segment { Id = "seg-2", LineId = "line-001", NodeA = "n-red", NodeB = "n-far", Dn = 8, Od = 6.35, Length = 150, TrimA = 19.05, TrimB = 0 });
+
+        var plan = PipingAgent.Core.Build.BuildPlan.FromModel(model, new PipingAgent.Core.Build.BuildOptions());
+        PipingAgent.Core.Build.PortToPortAssembler.Assemble(plan, model);
+
+        var seg1 = Assert.Single(plan.Pipes, p => p.IrId == "seg-1");
+        Assert.True((seg1.End - seg1.Start).X < 0, $"Short stub seg-1 should remain pointing -X toward reducer, got {seg1.Start}->{seg1.End}");
+        Assert.Equal(2, PipingAgent.Core.Build.BuildPorts.OpenPorts(plan));
     }
 }

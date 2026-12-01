@@ -22,3 +22,6 @@ docs/dataTemplate/
 
 # Sinh ra bởi target CopyAgentHost khi OutDir rỗng; không bao giờ commit.
 src/PipingAgent.AutoCAD/agenthost/
+
+# Local debug scripts, logs, and temporary visual audit outputs
+scratch/

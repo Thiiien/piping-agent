@@ -53,8 +53,11 @@ namespace PipingAgent.AutoCAD.Session
             return session;
         }
 
-        /// <summary>Danh mục ống nạp một lần cho cả tiến trình, vì không phụ thuộc bản vẽ.</summary>
-        public PipeCatalog Catalog => _catalog ??= CatalogFiles.LoadDirectory(ProfileStore.CatalogDirectory);
+        /// <summary>Danh mục ống ba tầng: đi kèm plug-in, công ty ở %PROGRAMDATA%, trạm làm việc ở %LOCALAPPDATA% (ADR-16).</summary>
+        public PipeCatalog Catalog => _catalog ??= CatalogFiles.LoadLayers(
+            ProfileStore.CatalogDirectory,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PipingAgent", "catalogs"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PipingAgent", "catalogs"));
 
         private PipingAgent.Core.Equipment.EquipmentLibrary? _equipment;
 
@@ -111,40 +114,13 @@ namespace PipingAgent.AutoCAD.Session
 
         public static string? LastProfilePath()
         {
-            try
-            {
-                if (File.Exists(SettingsPath))
-                {
-                    using (var doc = JsonDocument.Parse(File.ReadAllText(SettingsPath, Encoding.UTF8)))
-                    {
-                        if (doc.RootElement.TryGetProperty("lastProfile", out var p) && p.ValueKind == JsonValueKind.String)
-                        {
-                            var path = p.GetString();
-                            if (!string.IsNullOrEmpty(path) && File.Exists(path)) return path;
-                        }
-                    }
-                }
-            }
-            catch (System.Exception)
-            {
-                // Tệp cài đặt hỏng thì coi như chưa có.
-            }
-
+            var saved = PipingAgent.Hosting.AppSettings.Load(SettingsPath).LastProfile;
+            if (!string.IsNullOrEmpty(saved) && File.Exists(saved)) return saved;
             return AvailableProfiles().FirstOrDefault();
         }
 
-        public static void RememberProfile(string path)
-        {
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-                File.WriteAllText(SettingsPath, JsonSerializer.Serialize(new { lastProfile = path }), Encoding.UTF8);
-            }
-            catch (System.Exception)
-            {
-                // Không ghi được cài đặt thì lần sau chọn lại, không phải lỗi của lệnh.
-            }
-        }
+        public static void RememberProfile(string path) =>
+            PipingAgent.Hosting.AppSettings.UpdateLastProfile(path, SettingsPath);
 
         public static ProfileLoadResult Load(string path) => ProfileFiles.Load(path);
     }

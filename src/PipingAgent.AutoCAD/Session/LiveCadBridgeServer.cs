@@ -172,26 +172,12 @@ namespace PipingAgent.AutoCAD.Session
 
             var session = sessions.GetOrCreate(doc);
 
-            // Tự động đọc đối tượng nếu bản vẽ chưa được quét
-            if (session.LastEntities == null)
+            // Tự động đồng bộ hóa đối tượng mới nhất từ bản vẽ sống (ADR-20)
+            if (session.LastEntities == null || name.StartsWith("drawing_", StringComparison.OrdinalIgnoreCase))
             {
                 try
                 {
-                    using (doc.LockDocument())
-                    using (var tr = doc.TransactionManager.StartTransaction())
-                    {
-                        var reader = new AcadDrawingReader(doc.Database, tr);
-                        var entities = reader.ReadEntities(EntityFilter.All);
-                        var summary = reader.GetSummary();
-                        if (session.Profile == null && session.ProfilePath != null) session.LoadProfile();
-
-                        var result = session.Profile != null
-                            ? RecognitionPipeline.Run(entities, session.Profile, sessions.Catalog)
-                            : new RecognitionResult();
-
-                        session.StoreScan(entities, result, reader.ScaleToMm, summary.Fingerprint);
-                        tr.Commit();
-                    }
+                    session.RefreshEntities(runPipeline: session.Profile != null);
                 }
                 catch (Exception ex)
                 {
@@ -207,10 +193,11 @@ namespace PipingAgent.AutoCAD.Session
                 Entities = session.LastEntities ?? new List<SourceEntity>(),
                 Summary = session.LastEntities != null ? session.LastEntities.Summarize() : null,
                 Model = session.LastResult?.Model,
-                Catalog = sessions.Catalog,
+                Catalog = session.GetCatalog(),
                 Profile = session.Profile,
                 AllowAction = allowAction,
                 ApplyMutationExecutor = p => session.ApplyMutation(p),
+                Build3dExecutor = mode => session.Build3d(mode),
                 DocumentPath = doc.Name,
                 DocumentFingerprint = session.LastResult?.Model?.Source?.Fingerprint,
             };

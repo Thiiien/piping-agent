@@ -14,6 +14,12 @@ namespace PipingAgent.Tools
         public const string AddRevisionCloud = "add_revision_cloud";
         public const string WaiveIssue = "waive_issue";
         public const string AddPipe = "add_pipe";
+        public const string AddFlange = "add_flange";
+        public const string AddElbow = "add_elbow";
+        public const string AddTee = "add_tee";
+        public const string AddValve = "add_valve";
+        public const string AddComponent = "add_component";
+        public const string UpgradeTo3D = "upgrade_to_3d";
     }
 
     /// <summary>
@@ -36,6 +42,8 @@ namespace PipingAgent.Tools
         public string Kind { get; set; } = string.Empty;
 
         public string? Handle { get; set; }
+
+        public string? TargetHandle { get; set; }
 
         public string? Text { get; set; }
 
@@ -80,6 +88,18 @@ namespace PipingAgent.Tools
         public string? Mode { get; set; }
 
         public string? Tag { get; set; }
+
+        public string? Standard { get; set; }
+
+        public string? Schedule { get; set; }
+
+        public string? ComponentType { get; set; }
+
+        public string? Subtype { get; set; }
+
+        public string? Rating { get; set; }
+
+        public double? AngleDeg { get; set; }
     }
 
     /// <summary>

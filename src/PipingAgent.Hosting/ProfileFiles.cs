@@ -40,16 +40,30 @@ namespace PipingAgent.Hosting
         }
     }
 
-    /// <summary>Nạp danh mục ống và phụ kiện từ một thư mục, mọi tệp <c>*.json</c>.</summary>
+    /// <summary>Nạp danh mục ống và phụ kiện theo mô hình 3 tầng: mặc định, công ty, dự án (ADR-16). Tệp tầng sau ghi đè hoặc bổ sung tầng trước.</summary>
     public static class CatalogFiles
     {
-        public static PipeCatalog LoadDirectory(string directory)
+        public static PipeCatalog LoadDirectory(string directory) => LoadLayers(directory);
+
+        public static PipeCatalog LoadLayers(params string?[] directories)
         {
             var catalog = new PipeCatalog();
-            if (!Directory.Exists(directory)) return catalog;
-            foreach (var path in Directory.GetFiles(directory, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            if (directories == null || directories.Length == 0) return catalog;
+
+            foreach (var dir in directories)
             {
-                catalog.AddJson(File.ReadAllText(path, Encoding.UTF8));
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+                foreach (var path in Directory.GetFiles(dir, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        catalog.AddJson(File.ReadAllText(path, Encoding.UTF8));
+                    }
+                    catch (Exception)
+                    {
+                        // Bỏ qua tệp danh mục lỗi để không làm gián đoạn
+                    }
+                }
             }
 
             return catalog;

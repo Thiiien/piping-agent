@@ -22,6 +22,11 @@ namespace PipingAgent.Iso
             if (!File.Exists(path)) throw new FileNotFoundException("Không thấy tệp bản vẽ.", path);
             var reader = DxfDrawingReader.Open(path, 1.0);
             var raw = reader.ReadEntities(new EntityFilter { ExplodeBlocks = true });
+            return NormalizeCadEntities(raw);
+        }
+
+        public static IsoPdfReader.Page NormalizeCadEntities(IReadOnlyList<SourceEntity> raw)
+        {
             var page = new IsoPdfReader.Page { Number = 1 };
             var k = PointsPerMm;
             double maxX = 0, maxY = 0;

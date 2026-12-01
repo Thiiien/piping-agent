@@ -23,7 +23,7 @@ namespace PipingAgent.AutoCAD
         private readonly Transaction _transaction;
         private readonly double _scale;
         private readonly HashSet<string>? _onlyHandles;
-        private readonly Dictionary<string, (int? Color, string? Linetype)> _layerCache = new Dictionary<string, (int?, string?)>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, (int? Color, string? Linetype, LineWeight? LineWeight)> _layerCache = new Dictionary<string, (int?, string?, LineWeight?)>(StringComparer.OrdinalIgnoreCase);
         private List<SourceEntity>? _modelSpaceCache;
 
         /// <param name="onlyHandles">Chỉ đọc các đối tượng có handle trong tập này, ví dụ tập đã chọn. Null là cả không gian mô hình.</param>
@@ -109,7 +109,7 @@ namespace PipingAgent.AutoCAD
             return source.ApplyFilter(filter);
         }
 
-        private List<SourceEntity> ModelSpace()
+        public List<SourceEntity> ModelSpace()
         {
             if (_modelSpaceCache != null) return _modelSpaceCache;
             var blockTable = (BlockTable)_transaction.GetObject(_database.BlockTableId, OpenMode.ForRead);
@@ -207,6 +207,7 @@ namespace PipingAgent.AutoCAD
                 Layer = layerName,
                 Color = ResolveColor(entity.Color, layerName, parentColor),
                 Linetype = ResolveLinetype(entity.Linetype, layerName),
+                LineWidth = ResolveLineWidth(entity, layerName),
                 BlockPath = new List<string>(blockPath),
             };
 
@@ -392,6 +393,23 @@ namespace PipingAgent.AutoCAD
                     e.Closed = true;
                     break;
 
+                case Solid3d solid3d:
+                    e.Kind = SourceKind.Solid;
+                    e.NativeType = "3DSOLID";
+                    try
+                    {
+                        var ext = solid3d.GeometricExtents;
+                        var pMin = P(ext.MinPoint);
+                        var pMax = P(ext.MaxPoint);
+                        e.Center = new Point3((pMin.X + pMax.X) / 2.0, (pMin.Y + pMax.Y) / 2.0, (pMin.Z + pMax.Z) / 2.0);
+                        e.Points = new List<Point3> { pMin, pMax };
+                    }
+                    catch
+                    {
+                        // Solids with empty or invalid geometry can throw on GeometricExtents
+                    }
+                    break;
+
                 case Spline spline:
                     e.Kind = SourceKind.Spline;
                     e.Points = new List<Point3>();
@@ -464,16 +482,38 @@ namespace PipingAgent.AutoCAD
             return linetype;
         }
 
-        private (int? Color, string? Linetype) LayerInfo(string layerName)
+        private double? ResolveLineWidth(Entity entity, string layerName)
+        {
+            if (entity is Polyline pl && pl.ConstantWidth > 0)
+            {
+                return pl.ConstantWidth * _scale;
+            }
+
+            var lw = entity.LineWeight;
+            if ((int)lw >= 0)
+            {
+                return (double)(int)lw / 100.0;
+            }
+
+            var layerLw = LayerInfo(layerName).LineWeight;
+            if (layerLw.HasValue && (int)layerLw.Value >= 0)
+            {
+                return (double)(int)layerLw.Value / 100.0;
+            }
+
+            return null;
+        }
+
+        private (int? Color, string? Linetype, LineWeight? LineWeight) LayerInfo(string layerName)
         {
             if (_layerCache.TryGetValue(layerName, out var cached)) return cached;
             var layerTable = (LayerTable)_transaction.GetObject(_database.LayerTableId, OpenMode.ForRead);
-            (int?, string?) result = (null, null);
+            (int?, string?, LineWeight?) result = (null, null, null);
             if (layerTable.Has(layerName))
             {
                 var record = (LayerTableRecord)_transaction.GetObject(layerTable[layerName], OpenMode.ForRead);
                 var linetype = (LinetypeTableRecord)_transaction.GetObject(record.LinetypeObjectId, OpenMode.ForRead);
-                result = (record.Color.IsByAci ? record.Color.ColorIndex : (int?)null, linetype.Name);
+                result = (record.Color.IsByAci ? record.Color.ColorIndex : (int?)null, linetype.Name, record.LineWeight);
             }
 
             _layerCache[layerName] = result;

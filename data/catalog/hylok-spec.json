@@ -1,0 +1,199 @@
+{
+  "schemaVersion": "1.0",
+  "standard": "HYLOK-SPEC",
+  "title": "Hy-Lok Instrumentation Valves and Tube Fittings Catalog (H-102BV & Tube Fittings)",
+  "units": "mm",
+  "verified": true,
+  "note": "Kích thước van & phụ kiện tubing đo đạc vi sinh theo từng cỡ danh định từ DN6 (1/8\") đến DN25 (1\")",
+  "pipes": [],
+  "fittings": [
+    {
+      "type": "TUBE_BALL_VALVE",
+      "partNumber": "HB1H-2T",
+      "dn": 6,
+      "dims": {
+        "L": 50.8,
+        "BODY_OD": 12.0,
+        "STEM_H": 18.0,
+        "HANDLE_LEN": 36.0,
+        "NUT_OD": 11.1,
+        "ORIFICE": 2.4,
+        "A": 25.4,
+        "B": 25.4
+      }
+    },
+    {
+      "type": "TUBE_BALL_VALVE",
+      "partNumber": "HB1H-4T",
+      "dn": 8,
+      "dims": {
+        "L": 75.2,
+        "BODY_OD": 16.0,
+        "STEM_H": 23.2,
+        "HANDLE_LEN": 47.0,
+        "NUT_OD": 14.3,
+        "ORIFICE": 4.2,
+        "A": 37.6,
+        "B": 37.6
+      }
+    },
+    {
+      "type": "TUBE_BALL_VALVE",
+      "partNumber": "HB1H-6T",
+      "dn": 10,
+      "dims": {
+        "L": 79.4,
+        "BODY_OD": 18.0,
+        "STEM_H": 24.5,
+        "HANDLE_LEN": 47.0,
+        "NUT_OD": 17.5,
+        "ORIFICE": 4.8,
+        "A": 39.7,
+        "B": 39.7
+      }
+    },
+    {
+      "type": "TUBE_BALL_VALVE",
+      "partNumber": "HB1H-8T",
+      "dn": 15,
+      "dims": {
+        "L": 89.4,
+        "BODY_OD": 22.0,
+        "STEM_H": 26.5,
+        "HANDLE_LEN": 55.0,
+        "NUT_OD": 22.2,
+        "ORIFICE": 7.1,
+        "A": 44.7,
+        "B": 44.7
+      }
+    },
+    {
+      "type": "TUBE_BALL_VALVE",
+      "partNumber": "HB1H-12T",
+      "dn": 20,
+      "dims": {
+        "L": 102.0,
+        "BODY_OD": 28.0,
+        "STEM_H": 32.0,
+        "HANDLE_LEN": 72.0,
+        "NUT_OD": 28.6,
+        "ORIFICE": 11.0,
+        "A": 51.0,
+        "B": 51.0
+      }
+    },
+    {
+      "type": "TUBE_BALL_VALVE",
+      "partNumber": "HB1H-16T",
+      "dn": 25,
+      "dims": {
+        "L": 118.0,
+        "BODY_OD": 36.0,
+        "STEM_H": 38.0,
+        "HANDLE_LEN": 90.0,
+        "NUT_OD": 38.1,
+        "ORIFICE": 16.0,
+        "A": 59.0,
+        "B": 59.0
+      }
+    },
+    {
+      "type": "TEE",
+      "partNumber": "CTA-4",
+      "dn": 8,
+      "dims": {
+        "C": 27.0,
+        "M": 27.0,
+        "BODY_OD": 12.7,
+        "NUT_OD": 14.3
+      }
+    },
+    {
+      "type": "TEE",
+      "partNumber": "CTA-6",
+      "dn": 10,
+      "dims": {
+        "C": 30.5,
+        "M": 30.5,
+        "BODY_OD": 16.0,
+        "NUT_OD": 17.5
+      }
+    },
+    {
+      "type": "TEE",
+      "partNumber": "CTA-8",
+      "dn": 15,
+      "dims": {
+        "C": 36.1,
+        "M": 36.1,
+        "BODY_OD": 20.6,
+        "NUT_OD": 22.2
+      }
+    },
+    {
+      "type": "TEE",
+      "partNumber": "CTA-12",
+      "dn": 20,
+      "dims": {
+        "C": 40.0,
+        "M": 40.0,
+        "BODY_OD": 27.0,
+        "NUT_OD": 28.6
+      }
+    },
+    {
+      "type": "TEE",
+      "partNumber": "CTA-16",
+      "dn": 25,
+      "dims": {
+        "C": 49.0,
+        "M": 49.0,
+        "BODY_OD": 35.0,
+        "NUT_OD": 38.1
+      }
+    },
+    {
+      "type": "TEE",
+      "partNumber": "CTR-8-4",
+      "dn": 15,
+      "dn2": 8,
+      "dims": {
+        "C": 36.1,
+        "M": 33.8,
+        "BODY_OD": 20.6,
+        "NUT_OD": 22.2
+      }
+    },
+    {
+      "type": "RED",
+      "partNumber": "CR-8-4",
+      "dn": 15,
+      "dn2": 8,
+      "dims": {
+        "H": 45.0,
+        "ODNEAR": 12.7,
+        "ODFAR": 6.35,
+        "NUT_NEAR": 22.2,
+        "NUT_FAR": 14.3
+      }
+    },
+    {
+      "type": "CAP",
+      "partNumber": "CPA-4",
+      "dn": 8,
+      "dims": {
+        "E": 15.0,
+        "HEX": 14.3
+      }
+    },
+    {
+      "type": "CAP",
+      "partNumber": "CPA-8",
+      "dn": 15,
+      "dims": {
+        "E": 22.0,
+        "HEX": 22.2
+      }
+    }
+  ]
+}

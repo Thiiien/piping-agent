@@ -67,6 +67,51 @@ namespace PipingAgent.Core.Catalog
             return value;
         }
 
+        /// <summary>
+        /// Trích xuất cỡ DN từ bất kỳ chuỗi văn bản nào (tên tệp, mã tuyến, ghi chú khung tên, BOM).
+        /// Ưu tiên cỡ có đơn vị tường minh (", inch, NPD, DN, A, MM) trước số trần để tránh bắt nhầm áp suất 150#/300#/600# hoặc số hiệu tuyến.
+        /// Hỗ trợ: "0.5_", "1/2\"", "3/4\"", "15A", "DN25", "2\"-PIPE", v.v.
+        /// </summary>
+        public static int? ExtractDn(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            var raw = text!.Trim();
+
+            // 1. Dạng tiền tố phân số/thập phân NPS (ví dụ "0.5_...", "1/2\"-...", "1-1/2_")
+            var mPrefix = Regex.Match(raw, @"^(?<nps>\d+-\d+/\d+|\d+/\d+|\d+\.\d+)(?:""|''|(?![#A-Za-z0-9.]))", RegexOptions.IgnoreCase);
+            if (mPrefix.Success)
+            {
+                var dn = NpsToDn(mPrefix.Groups["nps"].Value);
+                if (dn.HasValue && dn.Value > 0) return dn.Value;
+            }
+
+            // 2. Dạng inch tường minh ở bất kỳ vị trí nào (ví dụ: "VALVE 1/2\" 600#", "LINE-2\"-...", "0.75 inch")
+            var mNpsMid = Regex.Match(raw, @"(?<![A-Za-z0-9.])(?<nps>\d+-\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)\s*(?:""|''|\s*inch\b|\s*NPD\b)", RegexOptions.IgnoreCase);
+            if (mNpsMid.Success)
+            {
+                var dn = NpsToDn(mNpsMid.Groups["nps"].Value);
+                if (dn.HasValue && dn.Value > 0) return dn.Value;
+            }
+
+            // 3. Dạng mét có đơn vị tường minh: DN15, DN 25, DN-50, 15A, 250A, 100MM, 100NPD
+            var mExplicitMetric = Regex.Match(raw, @"(?:\bDN\s*[-_]?\s*(?<dn>\d{1,4})(?![#A-Za-z0-9])|\b(?<dn>\d{1,4})\s*(?:A|MM|NPD)(?![A-Za-z0-9]))", RegexOptions.IgnoreCase);
+            if (mExplicitMetric.Success && int.TryParse(mExplicitMetric.Groups["dn"].Value, out var explicitDn) && IsStandardDn(explicitDn))
+            {
+                return explicitDn;
+            }
+
+            // 4. Dự phòng số trần chuẩn DN (không theo sau bởi #, LB, T, L, S như 150#, 300#, 316L, 1.24T)
+            foreach (Match mBare in Regex.Matches(raw, @"(?<![\d.])(\d{2,4})(?![\d.#A-Za-z])"))
+            {
+                if (int.TryParse(mBare.Groups[1].Value, out var dnVal) && IsStandardDn(dnVal))
+                {
+                    return dnVal;
+                }
+            }
+
+            return null;
+        }
+
         public static bool IsStandardDn(int dn) => DnToNps.ContainsKey(dn);
 
         private static Dictionary<int, string> BuildDnToNps()

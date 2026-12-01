@@ -36,10 +36,10 @@ public class ToolContractTests
     private static JsonElement J(string json) => JsonDocument.Parse(json).RootElement;
 
     [Fact]
-    public void Registry_has_twelve_read_only_tools_with_strict_schemas()
+    public void Registry_has_thirteen_read_only_tools_with_strict_schemas()
     {
         var r = ReadOnlyTools.Register(new ToolRegistry());
-        Assert.Equal(12, r.Tools.Count);
+        Assert.Equal(13, r.Tools.Count);
         Assert.All(r.Tools, t => Assert.Equal(ToolTier.ReadOnly, t.Tier));
         Assert.All(r.Tools, t => Assert.Empty(ToolSchema.ValidateSchemaShape(t.InputSchema)));
         var spec = JsonSerializer.Serialize(r.Tools[0].ToFunctionSpec(), ToolJson.Options);

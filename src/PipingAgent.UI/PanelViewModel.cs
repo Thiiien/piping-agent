@@ -519,6 +519,30 @@ namespace PipingAgent.UI
             }
         }
 
+        /// <summary>
+        /// Trích xuất lịch sử các lượt hội thoại gần nhất (loại bỏ tool call và log hệ thống) phục vụ đàm thoại nhiều lượt (ADR-22).
+        /// </summary>
+        public List<(string Role, string Content)> GetRecentConversation(int maxTurns = 10)
+        {
+            lock (_chatMessagesLock)
+            {
+                var eligible = ChatMessages
+                    .Where(m => (m.IsUser || m.IsAgent) && !string.IsNullOrWhiteSpace(m.Text))
+                    .ToList();
+
+                // Nếu tin nhắn cuối cùng là câu hỏi của người dùng vừa thêm vào (câu hỏi hiện tại đang xử lý), loại trừ nó ra khỏi lịch sử
+                if (eligible.Count > 0 && eligible.Last().IsUser)
+                {
+                    eligible = eligible.Take(eligible.Count - 1).ToList();
+                }
+
+                return eligible
+                    .Skip(Math.Max(0, eligible.Count - maxTurns))
+                    .Select(m => (m.IsUser ? "user" : "assistant", m.Text))
+                    .ToList();
+            }
+        }
+
         public void SetDraftProfile(string profileId, string pipeStandard, int rolesCount, int blocksCount, int tagPatternsCount, double classificationRatio, double tagMatchRatio, int unlabeledRuns, int issuesCount, string rawJson)
         {
             DraftProfile = new DraftProfileSummaryItem

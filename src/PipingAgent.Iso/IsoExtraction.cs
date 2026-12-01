@@ -128,8 +128,18 @@ namespace PipingAgent.Iso
             foreach (var c in r.Closures)
             {
                 var label = c.Anchor.HasPlan ? $"neo E {c.Anchor.E} N {c.Anchor.N} EL {c.Anchor.El}" : $"cao độ {c.Anchor.El:0.#}";
+                var isExternalScope = !string.IsNullOrEmpty(c.Anchor.Note) && c.Anchor.Note.IndexOf("ngoài phạm vi", StringComparison.OrdinalIgnoreCase) >= 0;
+                var status = isExternalScope ? "ok" : (!c.Reached ? "gap" : c.ErrorMm <= 5 ? "ok" : c.ErrorMm <= 25 ? "warn" : "gap");
                 x.Elevations.Add($"{label} | {(c.Reached ? c.Derived.ToString() : "không tới")} | lệch {(c.ErrorMm.HasValue ? c.ErrorMm.Value.ToString("0.#", inv) : "?")} mm");
-                x.Checks.Add(new ExtractionCheck { Group = "Khép kín", Subject = label, Expected = "lệch không quá 5 mm", Found = c.Reached ? $"lệch {c.ErrorMm:0.#} mm" : "không tới được", Status = !c.Reached ? "gap" : c.ErrorMm <= 5 ? "ok" : c.ErrorMm <= 25 ? "warn" : "gap" });
+                x.Checks.Add(new ExtractionCheck
+                {
+                    Group = "Khép kín",
+                    Subject = label,
+                    Expected = isExternalScope ? "ranh giới phạm vi công việc" : "lệch không quá 5 mm",
+                    Found = c.Reached ? (isExternalScope ? $"ranh giới ({c.Anchor.Note})" : $"lệch {c.ErrorMm:0.#} mm") : "không tới được",
+                    Status = status,
+                    Note = c.Anchor.Note
+                });
             }
 
             if (r.Closures.Count == 0) x.Checks.Add(new ExtractionCheck { Group = "Khép kín", Subject = "Kiểm tra khép kín", Expected = "ít nhất một cao độ hoặc neo thứ hai", Found = "không có", Status = "warn", Note = "không có gì để đối chiếu tổng kích thước" });
@@ -143,7 +153,7 @@ namespace PipingAgent.Iso
                 var pipes = model.Segments.Sum(s => Math.Max(0, s.Length - s.TrimA - s.TrimB)) - model.Components.Where(c => c.Prov?.Rule != "ISO-CMP-02").Sum(c => c.Length);
                 var diff = pipes - cut;
                 x.Checks.Add(new ExtractionCheck { Group = "Bảng cắt ống", Subject = "Tổng chiều dài ống", Expected = $"{cut:0} mm trong {r.CutPieces.Count} đoạn cắt", Found = $"{pipes:0} mm sau khi trừ phụ kiện và cấu kiện", Status = Math.Abs(diff) <= 0.03 * cut + 60 ? "ok" : "warn", Note = $"chênh {diff:+0;-0} mm; chênh dương thường là phụ kiện ở điểm nối tiếp nằm trên tờ khác, chênh nhỏ là khe gioăng, mặt bích trượt và chiều dài cấu kiện ước lượng" });
-                var bomPipeM = r.Bom.Where(b => b.Type == "pipe").Select(b => Regex.Match(b.Quantity, "([\\d.]+)\\s*M", RegexOptions.IgnoreCase)).Where(m => m.Success).Sum(m => double.Parse(m.Groups[1].Value, inv));
+                var bomPipeM = r.Bom.Where(b => b.Type == "pipe").Select(b => Regex.Match(b.Quantity ?? "", "(\\d+(?:\\.\\d+)?)\\s*M", RegexOptions.IgnoreCase)).Where(m => m.Success).Sum(m => double.TryParse(m.Groups[1].Value, NumberStyles.Float, inv, out var v) ? v : 0.0);
                 if (bomPipeM > 0) x.Checks.Add(new ExtractionCheck { Group = "Bảng cắt ống", Subject = "Ống trong bảng vật tư", Expected = $"{bomPipeM:0.0} m", Found = $"{cut / 1000:0.0} m trong bảng cắt", Status = Math.Abs(bomPipeM * 1000 - cut) <= 150 ? "ok" : "warn" });
             }
 

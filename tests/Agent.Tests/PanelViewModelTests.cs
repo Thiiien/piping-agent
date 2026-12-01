@@ -217,4 +217,38 @@ public class PanelViewModelTests
         Assert.Equal("94.5%", item.ClassificationText);
         Assert.Equal("82.3%", item.TagMatchText);
     }
+
+    [Fact]
+    public void GetRecentConversation_FiltersNonDialogAndRespectsSlidingWindow()
+    {
+        var vm = new PanelViewModel(null);
+        vm.AddChatMessage("Người dùng", "Vẽ van cổng DN100");
+        vm.AddChatMessage("Công cụ", "[drawing_get_summary]");
+        vm.AddChatMessage("Agent", "Đã vẽ van cổng DN100 tại tọa độ (0,0,0)");
+        vm.AddChatMessage("Hệ thống", "Đang lưu cấu hình");
+        vm.AddChatMessage("Người dùng", "Chuyển nó sang 3D");
+        vm.AddChatMessage("Agent", "Đã nâng cấp van sang 3D");
+        // Tin nhắn người dùng hiện tại đang gửi
+        vm.AddChatMessage("Người dùng", "Vẽ tiếp đoạn ống 2m từ van");
+
+        var history = vm.GetRecentConversation(maxTurns: 10);
+
+        // Tin nhắn hiện tại "Vẽ tiếp đoạn ống 2m từ van" phải được loại trừ ra khỏi lịch sử
+        // Tool và System phải bị bỏ qua
+        Assert.Equal(4, history.Count);
+        Assert.Equal("user", history[0].Role);
+        Assert.Equal("Vẽ van cổng DN100", history[0].Content);
+        Assert.Equal("assistant", history[1].Role);
+        Assert.Equal("Đã vẽ van cổng DN100 tại tọa độ (0,0,0)", history[1].Content);
+        Assert.Equal("user", history[2].Role);
+        Assert.Equal("Chuyển nó sang 3D", history[2].Content);
+        Assert.Equal("assistant", history[3].Role);
+        Assert.Equal("Đã nâng cấp van sang 3D", history[3].Content);
+
+        // Kiểm tra sliding window giới hạn 2 lượt gần nhất
+        var limited = vm.GetRecentConversation(maxTurns: 2);
+        Assert.Equal(2, limited.Count);
+        Assert.Equal("Chuyển nó sang 3D", limited[0].Content);
+        Assert.Equal("Đã nâng cấp van sang 3D", limited[1].Content);
+    }
 }

@@ -31,27 +31,6 @@ namespace PipingAgent.Mcp
             }
         }
 
-        /// <summary>Lấy thông tin trạng thái bản vẽ đang mở trong AutoCAD.</summary>
-        public static async Task<JsonElement?> PingAsync(string pipeName = DefaultPipeName, int timeoutMs = 1500)
-        {
-            return await Task.Run(() =>
-            {
-                try
-                {
-                    using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-                    client.Connect(timeoutMs);
-
-                    using var peer = new JsonRpcPeer(client);
-                    var reply = peer.RequestAndPump("ping", null, TimeSpan.FromMilliseconds(timeoutMs));
-                    return reply.Result;
-                }
-                catch
-                {
-                    return null;
-                }
-            }).ConfigureAwait(false);
-        }
-
         /// <summary>Gửi lệnh gọi công cụ tới AutoCAD để thực thi trên bản vẽ đang mở.</summary>
         public static async Task<(bool Success, string Result, string? Error)> CallToolAsync(string pipeName, string toolName, JsonElement args, int timeoutMs = 30000)
         {

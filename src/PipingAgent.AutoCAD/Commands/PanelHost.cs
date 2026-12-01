@@ -25,6 +25,7 @@ namespace PipingAgent.AutoCAD.Commands
     {
         private static object? _palette;
         private static MainPanel? _panel;
+        private static System.Windows.Controls.ContentControl? _panelHostContainer;
         private static ChatWindow? _chatWindow;
         private static PanelViewModel? _model;
         private static AcadProgress? _running;
@@ -33,6 +34,36 @@ namespace PipingAgent.AutoCAD.Commands
 
         /// <summary>Bảng hoặc cửa sổ trò chuyện đã được tạo.</summary>
         public static bool IsOpen => _panel != null || _chatWindow != null;
+
+        public static void RefreshUiLanguage()
+        {
+            var model = _model;
+            var container = _panelHostContainer;
+            if (container != null && model != null)
+            {
+                void SwapPanel()
+                {
+                    var panel = new MainPanel(model);
+                    panel.CancelRequested += (_, __) => _running?.Cancel();
+                    _panel = panel;
+                    container.Content = panel;
+                }
+                if (container.Dispatcher.CheckAccess()) SwapPanel();
+                else container.Dispatcher.BeginInvoke((Action)SwapPanel);
+            }
+
+            var chat = _chatWindow;
+            if (chat != null && model != null && chat.IsLoaded)
+            {
+                void SwapChat()
+                {
+                    chat.Title = UiText.T("Piping AI Assistant - Trợ lý Bản vẽ", "Piping AI Assistant - CAD Drawing Copilot");
+                    chat.Content = new ChatView(model);
+                }
+                if (chat.Dispatcher.CheckAccess()) SwapChat();
+                else chat.Dispatcher.BeginInvoke((Action)SwapChat);
+            }
+        }
 
         public static bool IsGuiAvailable()
         {
@@ -59,6 +90,7 @@ namespace PipingAgent.AutoCAD.Commands
                 var model = Model;
                 _panel = new MainPanel(model);
                 _panel.CancelRequested += (_, __) => _running?.Cancel();
+                _panelHostContainer = new System.Windows.Controls.ContentControl { Content = _panel };
                 palette = new Autodesk.AutoCAD.Windows.PaletteSet("Piping Agent", new Guid("7E1D3C2A-4B6F-4D8E-9A21-5C0F3B7D9E10"))
                 {
                     Style = Autodesk.AutoCAD.Windows.PaletteSetStyles.ShowAutoHideButton
@@ -66,7 +98,7 @@ namespace PipingAgent.AutoCAD.Commands
                           | Autodesk.AutoCAD.Windows.PaletteSetStyles.ShowPropertiesMenu,
                     MinimumSize = new System.Drawing.Size(320, 240),
                 };
-                palette.AddVisual("Piping Agent", _panel);
+                palette.AddVisual("Piping Agent", _panelHostContainer);
                 _palette = palette;
             }
             else
@@ -359,65 +391,46 @@ namespace PipingAgent.AutoCAD.Commands
                 return;
             }
 
+            // Thu thập nhanh tập chọn hiện tại trên CAD trước khi sang luồng nền (ADR-24)
+            var selectedHandles = new List<string>();
+            try
+            {
+                var implied = doc.Editor.SelectImplied();
+                if (implied.Status == Autodesk.AutoCAD.EditorInput.PromptStatus.OK && implied.Value != null && implied.Value.Count > 0)
+                {
+                    selectedHandles = implied.Value.GetObjectIds().Select(id => id.Handle.ToString()).ToList();
+                }
+            }
+            catch { }
+
             Task.Run(() =>
             {
                 try
                 {
-                    // Tự động quét bản vẽ ngầm qua MCP nếu chưa quét (Auto-scan on Ask)
-                    if (session.LastEntities == null)
+                    // Tự động đồng bộ hóa dữ liệu bản vẽ sống thời gian thực trước khi chạy Agent (ADR-20)
+                    try
                     {
-                        PanelHost.DispatchToUi(() =>
-                        {
-                            model.AgentCurrentStep = "Đang tự động đọc bản vẽ...";
-                            model.AddChatMessage("Hệ thống", "Bản vẽ chưa được quét. Hệ thống đang tự động đọc đối tượng ngầm qua công cụ MCP...");
-                        });
-
-                        try
-                        {
-                            using (doc.LockDocument())
-                            using (var tr = doc.TransactionManager.StartTransaction())
-                            {
-                                var reader = new AcadDrawingReader(doc.Database, tr);
-                                var entities = reader.ReadEntities(PipingAgent.Core.Source.EntityFilter.All);
-                                var summary = reader.GetSummary();
-                                if (session.Profile == null && session.ProfilePath != null) session.LoadProfile();
-
-                                var result = session.Profile != null
-                                    ? RecognitionPipeline.Run(entities, session.Profile, PluginApp.Sessions?.Catalog)
-                                    : new RecognitionResult();
-
-                                session.StoreScan(entities, result, reader.ScaleToMm, summary.Fingerprint);
-                                tr.Commit();
-                            }
-
-                            PanelHost.DispatchToUi(() =>
-                            {
-                                model.AddChatMessage("Hệ thống", $"Đã nạp {session.LastEntities?.Count ?? 0} đối tượng từ bản vẽ {Path.GetFileName(doc.Name)}.");
-                            });
-                        }
-                        catch (Exception ex)
-                        {
-                            PluginApp.Log?.Error("chat_autoscan_failed", ex, null);
-                            PanelHost.DispatchToUi(() =>
-                            {
-                                model.AddChatMessage("Hệ thống", $"Không thể tự động đọc bản vẽ: {ex.Message}. Vui lòng thử lại hoặc chạy lệnh PA_SCAN.");
-                                model.IsAgentRunning = false;
-                                model.AgentCurrentStep = "Lỗi đọc bản vẽ";
-                            });
-                            return;
-                        }
+                        session.RefreshEntities(runPipeline: session.Profile != null);
                     }
+                    catch (Exception ex)
+                    {
+                        PluginApp.Log?.Error("chat_autoscan_failed", ex, null);
+                    }
+
+                    var (selectedEntities, selectionText) = session.GetSelectedEntities(selectedHandles);
 
                     var allowAction = config.AllowAction == true;
                     var toolContext = new ToolContext
                     {
                         Entities = session.LastEntities ?? new List<PipingAgent.Core.Source.SourceEntity>(),
+                        SelectedEntities = selectedEntities,
                         Summary = session.LastEntities != null ? session.LastEntities.Summarize() : null,
                         Model = session.LastResult?.Model,
-                        Catalog = PluginApp.Sessions!.Catalog,
+                        Catalog = session.GetCatalog(),
                         Profile = session.Profile,
                         AllowAction = allowAction,
                         ApplyMutationExecutor = p => session.ApplyMutation(p),
+                        Build3dExecutor = mode => session.Build3d(mode),
                         DocumentPath = doc.Name,
                         DocumentFingerprint = session.LastResult?.Model?.Source?.Fingerprint,
                     };
@@ -427,12 +440,31 @@ namespace PipingAgent.AutoCAD.Commands
                     ActionTools.Register(registry);
 
                     var sessionContext = $"Bản vẽ {session.DrawingName}, {session.LastEntities?.Count ?? 0} đối tượng, hồ sơ quy ước {session.Profile?.Id ?? "chưa chọn"}.";
+                    if (!string.IsNullOrEmpty(selectionText))
+                    {
+                        sessionContext += "\n" + selectionText;
+                    }
+                    var recentActionsText = session.FormatRecentActions();
+                    if (!string.IsNullOrEmpty(recentActionsText))
+                    {
+                        sessionContext += "\n" + recentActionsText;
+                    }
                     var pendingList = session.Proposals.Values.Where(pr => pr.Status == MutationStatus.Pending).ToList();
                     if (pendingList.Count > 0)
                     {
                         sessionContext += $" Đề xuất can thiệp đang chờ duyệt: {string.Join(", ", pendingList.Select(pr => $"{pr.ProposalId} ({pr.Summary})"))}.";
                     }
                     var timeout = TimeSpan.FromSeconds(Math.Max(60, (config.TimeoutSec ?? 180) * 2));
+
+                    var history = new List<ChatMessageDto>();
+                    if (PanelHost.Model != null)
+                    {
+                        var recentConv = PanelHost.Model.GetRecentConversation(10);
+                        foreach (var (r, c) in recentConv)
+                        {
+                            history.Add(new ChatMessageDto { Role = r, Content = c });
+                        }
+                    }
 
                     using (var client = AgentClient.Start(config, doc.Name, TimeSpan.FromSeconds(20)))
                     {
@@ -449,7 +481,14 @@ namespace PipingAgent.AutoCAD.Commands
                                     }
                                 });
                             },
-                            (name, args, ms) => { });
+                            (name, args, ms) => { },
+                            history);
+
+                        // Đồng bộ ngay các đề xuất can thiệp vào phiên bản vẽ trên luồng nền
+                        foreach (var kvp in toolContext.Proposals)
+                        {
+                            session.Proposals[kvp.Key] = kvp.Value;
+                        }
 
                         var answer = result.TryGetProperty("answer", out var a) ? a.GetString() : string.Empty;
                         var stop = result.TryGetProperty("stopReason", out var s) ? s.GetString() : string.Empty;

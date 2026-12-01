@@ -56,15 +56,19 @@ namespace PipingAgent.AutoCAD.Commands
             var question = FixCommand.Ask(context, "\nCâu hỏi cho agent: ");
             if (question == null) return;
 
+            var (selectedEntities, selectionText) = session.GetSelectedEntities();
+
             var toolContext = new ToolContext
             {
                 Entities = session.LastEntities,
+                SelectedEntities = selectedEntities,
                 Summary = session.LastResult?.Model.Source == null ? null : BuildSummary(session),
                 Model = session.LastResult?.Model,
-                Catalog = PluginApp.Sessions!.Catalog,
+                Catalog = session.GetCatalog(),
                 Profile = session.Profile,
                 AllowAction = config.AllowAction == true,
                 ApplyMutationExecutor = p => session.ApplyMutation(p),
+                Build3dExecutor = mode => session.Build3d(mode),
                 DocumentPath = context.Document.Name,
                 DocumentFingerprint = session.LastResult?.Model?.Source?.Fingerprint,
             };
@@ -73,6 +77,9 @@ namespace PipingAgent.AutoCAD.Commands
             ActionTools.Register(registry);
             var sessionContext = $"Bản vẽ {session.DrawingName}, {session.LastEntities.Count} đối tượng, hồ sơ quy ước {session.Profile?.Id ?? "chưa chọn"}. " +
                 (session.LastResult != null ? RecognitionReport.ToText(session.LastResult, maxLayers: 5, maxIssues: 0) : string.Empty);
+            if (!string.IsNullOrEmpty(selectionText)) sessionContext += "\n" + selectionText;
+            var recentAct = session.FormatRecentActions();
+            if (!string.IsNullOrEmpty(recentAct)) sessionContext += "\n" + recentAct;
 
             context.Write($"Piping Agent: khởi chạy Agent Host, mô hình {config.Model} tại {config.Endpoint}...");
             var timeout = TimeSpan.FromSeconds(Math.Max(60, (config.TimeoutSec ?? 180) * 2));
@@ -223,7 +230,7 @@ namespace PipingAgent.AutoCAD.Commands
                 Entities = session.LastEntities,
                 Summary = PipingAgent.Core.Source.SourceEntityExtensions.Summarize(session.LastEntities),
                 Model = session.LastResult?.Model,
-                Catalog = PluginApp.Sessions!.Catalog,
+                Catalog = session.GetCatalog(),
                 Profile = session.Profile,
             };
             var registry = ReadOnlyTools.Register(new ToolRegistry());

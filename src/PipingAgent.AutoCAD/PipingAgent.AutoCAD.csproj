@@ -11,6 +11,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <ImplicitUsings>disable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
     <!-- Chép cả thư viện NuGet của các dự án con (ACadSharp, PdfPig) vào thư mục kết quả; AutoCAD chỉ tìm DLL cạnh plug-in. -->
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
@@ -25,10 +26,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Hồ sơ quy ước và danh mục đi kèm plug-in, nằm cạnh tệp DLL. -->
+    <!-- Hồ sơ quy ước, danh mục và công cụ OCR đi kèm plug-in, nằm cạnh tệp DLL. -->
     <None Include="..\..\data\profiles\*.json" Link="profiles\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\data\catalog\*.json" Link="catalog\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\data\equipment\*.json" Link="equipment\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\tools\pdf_ocr.py" Link="tools\pdf_ocr.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

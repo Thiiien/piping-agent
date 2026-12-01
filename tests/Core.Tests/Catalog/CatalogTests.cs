@@ -96,4 +96,35 @@ public class CatalogTests
     {
         Assert.Equal(dn, NominalSize.NpsToDn(text));
     }
+
+    [Theory]
+    [InlineData("BALL VALVE 1/2\" 600#", 15)]
+    [InlineData("GATE VALVE 3/4\" 150#", 20)]
+    [InlineData("P-100-LIN-80A-1074", 80)]
+    [InlineData("3E204-1-250A-SUS", 250)]
+    [InlineData("0.5_T-GHe-001-S6G3-N", 15)]
+    [InlineData("TUBE 1/4\" A632 TP316L", 8)]
+    public void ExtractDn_PrioritizesExplicitUnitsOverBareNumbers(string text, int expectedDn)
+    {
+        Assert.Equal(expectedDn, NominalSize.ExtractDn(text));
+    }
+
+    [Fact]
+    public void Reducer_type_aliases_and_lookup()
+    {
+        var c = Load();
+        var r1 = c.FittingDim("ASME-B16.9", "RED", 150, "H", 100);
+        var r2 = c.FittingDim("ASME-B16.9", "REDUCER", 150, "H", 100);
+        var r3 = c.FittingDim("ASME-B16.9", "REDUCER_CONCENTRIC", 150, "H", 100);
+        var r4 = c.FittingDim("ASME-B16.9", "CON_RED", 150, "H", 100);
+        Assert.True(r1.Found);
+        Assert.Equal(140, r1.Value);
+        Assert.Equal(140, r2.Value);
+        Assert.Equal(140, r3.Value);
+        Assert.Equal(140, r4.Value);
+
+        var rDn15 = c.FittingDim("ASME-B16.9", "RED", 15, "H");
+        Assert.True(rDn15.Found);
+        Assert.Equal(38, rDn15.Value);
+    }
 }

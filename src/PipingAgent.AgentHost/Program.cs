@@ -57,7 +57,9 @@ if (selfTest != null)
     var context = new ToolContext
     {
         AllowAction = true,
+        Catalog = CatalogFiles.LoadLayers(Path.Combine(AppContext.BaseDirectory, "catalog")),
         ApplyMutationExecutor = p => (true, "Đã áp dụng đề xuất trong chế độ selftest."),
+        Build3dExecutor = m => (true, $"Đã dựng 3D trong chế độ selftest ({m})."),
     };
     var drawing = Arg("--drawing");
     if (drawing != null)
@@ -65,7 +67,6 @@ if (selfTest != null)
         var reader = PipingAgent.Dxf.DxfDrawingReader.Open(drawing);
         context.Entities = reader.ReadEntities(PipingAgent.Core.Source.EntityFilter.All);
         context.Summary = reader.GetSummary();
-        context.Catalog = CatalogFiles.LoadDirectory(Path.Combine(AppContext.BaseDirectory, "catalog"));
     }
 
     var loop = new AgentLoop(provider, registry, (name, a) => Task.FromResult(registry.Invoke(name, a, context).ToModelText()), Log, (m, p) => Console.Error.WriteLine($"  [{m}] {JsonSerializer.Serialize(p, ToolJson.Options)}"));
@@ -128,7 +129,7 @@ peer.AsyncRequestHandler = async (method, parameters) =>
                 if (!await sessionLock.WaitAsync(0)) throw new RpcException(-32001, "Đang có phiên khác chạy.");
                 try
                 {
-                    Log(new { ev = "session_start", request.Mode, request.Question });
+                    Log(new { ev = "session_start", request.Mode, request.Question, historyCount = request.History?.Count ?? 0 });
                     var loop = new AgentLoop(provider, registry, async (name, a) =>
                     {
                         var reply = await peer.RequestAsync("tool.call", new { name, args = a }).ConfigureAwait(false);

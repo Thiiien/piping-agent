@@ -16,6 +16,9 @@ namespace PipingAgent.Tools
     {
         public IReadOnlyList<SourceEntity> Entities { get; set; } = Array.Empty<SourceEntity>();
 
+        /// <summary>Danh sách các đối tượng hiện đang được người dùng bấm chọn (grips/highlight) trên CAD (ADR-24).</summary>
+        public IReadOnlyList<SourceEntity> SelectedEntities { get; set; } = Array.Empty<SourceEntity>();
+
         public DrawingSummary? Summary { get; set; }
 
         public PipingModel? Model { get; set; }
@@ -39,6 +42,9 @@ namespace PipingAgent.Tools
         /// <summary>Bộ thực thi đề xuất can thiệp trên luồng chính AutoCAD.</summary>
         public Func<MutationProposal, (bool Ok, string Message)>? ApplyMutationExecutor { get; set; }
 
+        /// <summary>Bộ thực thi lệnh dựng 3D toàn tuyến ống từ bản vẽ 2D/Spec (PA_BUILD).</summary>
+        public Func<string, (bool Ok, string Message)>? Build3dExecutor { get; set; }
+
         /// <summary>Đường dẫn hoặc tên bản vẽ hiện tại (Document Target Binding, ADR-14).</summary>
         public string? DocumentPath { get; set; }
 
@@ -54,6 +60,10 @@ namespace PipingAgent.Tools
             registry.Add(new ToolDefinition("drawing_get_summary",
                 "Tóm tắt bản vẽ đang mở: tệp, đơn vị, số đối tượng theo loại, số layer và block, phạm vi mặt bằng, có xref hay không. Gọi đầu tiên để biết bản vẽ lớn cỡ nào.",
                 ToolTier.ReadOnly, "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[],\"properties\":{}}", GetSummary));
+
+            registry.Add(new ToolDefinition("drawing_get_selection",
+                "Lấy danh sách các đối tượng hiện đang được người dùng bấm chọn (grips/highlight) trên màn hình đồ họa AutoCAD. Trả về handle, loại đối tượng, layer, tọa độ tâm, kích thước bounding box và điểm đặc trưng.",
+                ToolTier.ReadOnly, "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[],\"properties\":{}}", GetSelection));
 
             registry.Add(new ToolDefinition("drawing_list_layers",
                 "Danh sách layer kèm số đối tượng theo loại, màu, kiểu nét. Sắp theo số đối tượng giảm dần. Dùng để đoán layer nào chứa ống, nhãn, thiết bị.",
@@ -80,8 +90,8 @@ namespace PipingAgent.Tools
                 ToolTier.ReadOnly, "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"limit\"],\"properties\":{\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":50}}}", GeneralNotes));
 
             registry.Add(new ToolDefinition("catalog_lookup",
-                "Tra danh mục ống và phụ kiện: đường kính ngoài theo DN, kích thước co, tê, côn, chiều dài van. Trả về rõ khi không có.",
-                ToolTier.ReadOnly, "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"item\",\"dn\"],\"properties\":{\"item\":{\"type\":\"string\",\"enum\":[\"pipe\",\"ELL90LR\",\"ELL90SR\",\"ELL45LR\",\"TEE\",\"RED\",\"CAP\",\"VALVE_GATE\",\"VALVE_GLOBE\",\"VALVE_CHECK\"]},\"dn\":{\"type\":\"integer\",\"minimum\":6,\"maximum\":1200}}}", CatalogLookup));
+                "Tra danh mục ống và phụ kiện: đường kính ngoài theo DN, kích thước co, tê, côn, mặt bích, chiều dài van theo tiêu chuẩn động (ASME, EN, JIS, hoặc dự án). Trả về rõ khi không có.",
+                ToolTier.ReadOnly, "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"item\",\"dn\",\"standard\"],\"properties\":{\"item\":{\"type\":\"string\",\"enum\":[\"pipe\",\"ELL90LR\",\"ELL90SR\",\"ELL45LR\",\"TEE\",\"RED\",\"CAP\",\"FLG_WN\",\"FLG_SO\",\"FLG_BL\",\"VALVE_GATE\",\"VALVE_GLOBE\",\"VALVE_CHECK\"]},\"dn\":{\"type\":\"integer\",\"minimum\":6,\"maximum\":1200},\"standard\":{\"type\":[\"string\",\"null\"],\"description\":\"Mã tiêu chuẩn (ASME-B36.10, EN-10220, JIS-G3452, ASME-B16.5, ...). Để trống để lấy theo hồ sơ hoặc mặc định.\"}}}", CatalogLookup));
 
             registry.Add(new ToolDefinition("ir_get_overview",
                 "Thống kê IR hiện tại: tuyến, đoạn chạy, đoạn ống, nút theo loại, cấu kiện, thiết bị, kết cấu, vấn đề theo luật và mức.",
@@ -120,6 +130,32 @@ namespace PipingAgent.Tools
                 fingerprint = s?.Fingerprint,
                 profile = c.Profile?.Id,
                 irAvailable = c.Model != null,
+            });
+        }
+
+        private static ToolResult GetSelection(JsonElement a, ToolContext c)
+        {
+            var sel = c.SelectedEntities ?? Array.Empty<SourceEntity>();
+            return ToolResult.Success(new
+            {
+                total = sel.Count,
+                entities = sel.Select(e => new
+                {
+                    handle = e.Handle,
+                    kind = e.Kind.ToString().ToLowerInvariant(),
+                    nativeType = e.NativeType,
+                    layer = e.Layer,
+                    center = e.Center != null ? new[] { e.Center.Value.X, e.Center.Value.Y, e.Center.Value.Z } : null,
+                    bounds = e.Bounds != null ? new
+                    {
+                        min = new[] { e.Bounds.Value.Min.X, e.Bounds.Value.Min.Y },
+                        max = new[] { e.Bounds.Value.Max.X, e.Bounds.Value.Max.Y },
+                        width = e.Bounds.Value.Width,
+                        height = e.Bounds.Value.Height,
+                    } : null,
+                    points = e.Points?.Select(p => new[] { p.X, p.Y, p.Z }).ToList(),
+                    text = e.Text,
+                }).ToList()
             });
         }
 
@@ -211,18 +247,24 @@ namespace PipingAgent.Tools
 
         private static ToolResult CatalogLookup(JsonElement a, ToolContext c)
         {
-            if (c.Catalog == null) return ToolResult.Fail("Chưa nạp danh mục.", "Hỏi người dùng nạp danh mục ASME.");
+            if (c.Catalog == null) return ToolResult.Fail("Chưa nạp danh mục.", "Hỏi người dùng nạp danh mục tiêu chuẩn.");
             var item = a.GetProperty("item").GetString()!;
             var dn = a.GetProperty("dn").GetInt32();
-            var pipeStd = c.Profile?.PipeStandard ?? "ASME-B36.10";
-            var fitStd = c.Profile?.FittingStandard ?? "ASME-B16.9";
+            var reqStd = a.TryGetProperty("standard", out var sProp) && sProp.ValueKind == JsonValueKind.String ? sProp.GetString() : null;
+            var pipeStd = reqStd ?? c.Profile?.PipeStandard ?? "ASME-B36.10";
+            var fitStd = reqStd ?? c.Profile?.FittingStandard ?? "ASME-B16.9";
+            if (item.StartsWith("FLG", StringComparison.OrdinalIgnoreCase))
+            {
+                fitStd = reqStd ?? "ASME-B16.5";
+            }
+
             if (item == "pipe")
             {
                 var p = c.Catalog.Pipe(pipeStd, dn);
                 return p.Found ? ToolResult.Success(new { standard = pipeStd, dn, nps = p.Value.Nps, od = p.Value.Od, wall = p.Value.Wall, verified = p.Verified }) : ToolResult.Fail(p.Reason!, "DN chuẩn: " + string.Join(", ", new[] { 15, 20, 25, 32, 40, 50, 65, 80, 100, 150, 200, 250, 300, 400, 500, 600 }));
             }
 
-            var std = item.StartsWith("VALVE", StringComparison.Ordinal) ? (c.Profile?.ValveStandard ?? "ASME-B16.10") : fitStd;
+            var std = item.StartsWith("VALVE", StringComparison.Ordinal) ? (reqStd ?? c.Profile?.ValveStandard ?? "ASME-B16.10") : fitStd;
             var f = c.Catalog.Fitting(std, item, dn);
             return f.Found ? ToolResult.Success(new { standard = std, type = item, dn, dims = f.Value.Dims, verified = f.Verified }) : ToolResult.Fail(f.Reason!, "Kiểm tra DN có trong danh mục bằng item=pipe.");
         }

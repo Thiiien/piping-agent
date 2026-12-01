@@ -24,7 +24,7 @@ namespace PipingAgent.UI
 
             var header = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
             DockPanel.SetDock(header, Dock.Top);
-            var scan = new Button { Content = "Quét", Padding = new Thickness(10, 2, 10, 2), MinWidth = 70 };
+            var scan = new Button { Content = UiText.T("Quét", "Scan"), Padding = new Thickness(10, 2, 10, 2), MinWidth = 70 };
             scan.Click += (_, __) => Model.Host?.Rescan();
             scan.SetBinding(IsEnabledProperty, new Binding(nameof(PanelViewModel.Busy)) { Converter = new NotConverter() });
             DockPanel.SetDock(scan, Dock.Right);
@@ -41,7 +41,7 @@ namespace PipingAgent.UI
             footer.Children.Add(status);
             var progressRow = new DockPanel();
             progressRow.SetBinding(VisibilityProperty, new Binding(nameof(PanelViewModel.Busy)) { Converter = new BoolToVisibilityConverter() });
-            var cancel = new Button { Content = "Hủy", Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(6, 0, 0, 0) };
+            var cancel = new Button { Content = UiText.T("Hủy", "Cancel"), Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(6, 0, 0, 0) };
             cancel.Click += (_, __) => CancelRequested?.Invoke(this, EventArgs.Empty);
             DockPanel.SetDock(cancel, Dock.Right);
             progressRow.Children.Add(cancel);
@@ -55,13 +55,13 @@ namespace PipingAgent.UI
             root.Children.Add(footer);
 
             var tabs = new TabControl();
-            tabs.Items.Add(new TabItem { Header = "Tổng quan", Content = BuildOverview() });
-            tabs.Items.Add(new TabItem { Header = "Trò chuyện", Content = BuildChat() });
-            tabs.Items.Add(new TabItem { Header = "Vấn đề", Content = BuildIssues() });
-            tabs.Items.Add(new TabItem { Header = "Tuyến ống", Content = BuildLines() });
-            tabs.Items.Add(new TabItem { Header = "Đoạn chạy", Content = BuildRuns() });
-            tabs.Items.Add(new TabItem { Header = "Hồ sơ", Content = BuildProfile() });
-            tabs.Items.Add(new TabItem { Header = "Nhật ký", Content = BuildLog() });
+            tabs.Items.Add(new TabItem { Header = UiText.T("Tổng quan", "Overview"), Content = BuildOverview() });
+            tabs.Items.Add(new TabItem { Header = UiText.T("Trò chuyện", "Chat"), Content = BuildChat() });
+            tabs.Items.Add(new TabItem { Header = UiText.T("Vấn đề", "Issues"), Content = BuildIssues() });
+            tabs.Items.Add(new TabItem { Header = UiText.T("Tuyến ống", "Lines"), Content = BuildLines() });
+            tabs.Items.Add(new TabItem { Header = UiText.T("Đoạn chạy", "Runs"), Content = BuildRuns() });
+            tabs.Items.Add(new TabItem { Header = UiText.T("Hồ sơ", "Profile"), Content = BuildProfile() });
+            tabs.Items.Add(new TabItem { Header = UiText.T("Nhật ký", "Log"), Content = BuildLog() });
             root.Children.Add(tabs);
 
             Content = root;

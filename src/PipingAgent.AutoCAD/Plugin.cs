@@ -25,6 +25,7 @@ using AcApp = Autodesk.AutoCAD.ApplicationServices.Core.Application;
 [assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.AskCommand))]
 [assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.AgentConfigCommand))]
 [assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.McpBridgeCommand))]
+[assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.SettingsCommand))]
 
 namespace PipingAgent.AutoCAD
 {
@@ -32,6 +33,9 @@ namespace PipingAgent.AutoCAD
     public sealed class PluginApp : IExtensionApplication
     {
         public static string Version => typeof(PluginApp).Assembly.GetName().Version?.ToString() ?? "0";
+
+        /// <summary>Mã định danh luồng chính của AutoCAD UI/Command context.</summary>
+        public static int MainThreadId { get; private set; }
 
         /// <summary>Nhật ký của phiên hiện tại. Null nếu không mở được tệp nhật ký, khi đó lệnh vẫn chạy.</summary>
         public static JsonLineLogger? Log { get; private set; }
@@ -46,6 +50,7 @@ namespace PipingAgent.AutoCAD
 
         public void Initialize()
         {
+            MainThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
             try
             {
                 var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PipingAgent", "logs");
@@ -58,6 +63,12 @@ namespace PipingAgent.AutoCAD
             {
                 Log = null;
             }
+
+            try
+            {
+                PipingAgent.UI.UiText.SetLanguage(PipingAgent.Hosting.AppSettings.Load().Language);
+            }
+            catch { }
 
             Sessions = new Session.SessionManager();
             try
@@ -77,7 +88,7 @@ namespace PipingAgent.AutoCAD
             }
 
             var doc = AcApp.DocumentManager.MdiActiveDocument;
-            doc?.Editor.WriteMessage($"\nPiping Agent {Version} đã nạp. Lệnh: PA_ISO, PA_BUILD, PA_BUILDIR, PA_PORT, PA_CONVERT, PA_SCAN, PA_SCANWINDOW, PA_CHECK, PA_FIX, PA_WAIVE, PA_RERUN, PA_PANEL, PA_ASK, PA_AGENTCONFIG, PA_MCP, PA_RIBBON, PA_HELLO.\n");
+            doc?.Editor.WriteMessage($"\nPiping Agent {Version} đã nạp. Lệnh: PA_ISO, PA_BUILD, PA_BUILDIR, PA_PORT, PA_CONVERT, PA_SCAN, PA_SCANWINDOW, PA_CHECK, PA_FIX, PA_WAIVE, PA_RERUN, PA_PANEL, PA_ASK, PA_AGENTCONFIG, PA_MCP, PA_SETTINGS, PA_LANG_VI, PA_LANG_EN, PA_RIBBON, PA_HELLO.\n");
         }
 
         /// <summary>Tách riêng để JIT không nạp AdWindows trong accoreconsole.</summary>

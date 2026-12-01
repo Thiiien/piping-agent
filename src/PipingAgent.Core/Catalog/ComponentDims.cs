@@ -50,6 +50,7 @@ namespace PipingAgent.Core.Catalog
         // DN: D, C, n, hole, t theo JIS B2220 10K.
         private static readonly Dictionary<int, (double D, double C, int N, double H, double T)> Jis10K = new Dictionary<int, (double, double, int, double, double)>
         {
+            [10] = (90, 65, 4, 15, 12),
             [15] = (95, 70, 4, 15, 12),
             [20] = (100, 75, 4, 15, 14),
             [25] = (125, 90, 4, 19, 14),
@@ -81,14 +82,14 @@ namespace PipingAgent.Core.Catalog
         // Mặt đối mặt van cầu và van một chiều mặt bích JIS 10K, JIS B2002.
         private static readonly Dictionary<int, double> GlobeFlanged = new Dictionary<int, double>
         {
-            [15] = 108, [20] = 117, [25] = 127, [32] = 140, [40] = 165, [50] = 203, [65] = 216, [80] = 241,
+            [10] = 100, [15] = 108, [20] = 117, [25] = 127, [32] = 140, [40] = 165, [50] = 203, [65] = 216, [80] = 241,
             [100] = 292, [125] = 330, [150] = 356, [200] = 495, [250] = 622, [300] = 698,
         };
 
         // Mặt đối mặt van cổng và van bi mặt bích JIS 10K.
         private static readonly Dictionary<int, double> GateFlanged = new Dictionary<int, double>
         {
-            [15] = 108, [20] = 117, [25] = 127, [32] = 140, [40] = 165, [50] = 178, [65] = 190, [80] = 203,
+            [10] = 100, [15] = 108, [20] = 117, [25] = 127, [32] = 140, [40] = 165, [50] = 178, [65] = 190, [80] = 203,
             [100] = 229, [125] = 254, [150] = 267, [200] = 292, [250] = 330, [300] = 356, [350] = 381, [400] = 406,
             [450] = 432, [500] = 457, [600] = 508,
         };
@@ -139,6 +140,38 @@ namespace PipingAgent.Core.Catalog
         public static double? ConcentricReducerLength(int dnLarge) => ReducerH.TryGetValue(dnLarge, out var h) ? h : (double?)null;
 
         public static (double Od, double L)? HalfCoupling(int branchDn) => HalfCoupling3000.TryGetValue(branchDn, out var c) ? c : ((double, double)?)null;
+
+        /// <summary>Kiểm tra xem tuyến ống hoặc tiêu chuẩn có phải là hệ thống tubing (vi sinh / đo đạc) hay không.</summary>
+        public static bool IsTubing(string? lineTag, string? standard = null)
+        {
+            if (standard != null && (standard.IndexOf("tubing", System.StringComparison.OrdinalIgnoreCase) >= 0 || standard.IndexOf("a269", System.StringComparison.OrdinalIgnoreCase) >= 0 || standard.IndexOf("a632", System.StringComparison.OrdinalIgnoreCase) >= 0))
+                return true;
+            if (string.IsNullOrWhiteSpace(lineTag)) return false;
+            return lineTag!.IndexOf("T-", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   lineTag!.IndexOf("TUBE", System.StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>Đường kính ngoài ống tubing đo đạc/vi sinh theo DN, mm (ASTM A269/A632, OD = inch size * 25.4).</summary>
+        public static double TubingOd(int dn)
+        {
+            switch (dn)
+            {
+                case 6: return 3.18;
+                case 8: return 6.35; // 1/4"
+                case 10: return 9.53; // 3/8"
+                case 15: return 12.7; // 1/2"
+                case 20: return 19.05; // 3/4"
+                case 25: return 25.4; // 1"
+                default: return dn <= 25 ? dn : PipeOd(dn);
+            }
+        }
+
+        /// <summary>Đường kính ngoài ống theo DN và tiêu chuẩn.</summary>
+        public static double PipeOd(int dn, string? standard)
+        {
+            if (IsTubing(null, standard)) return TubingOd(dn);
+            return PipeOd(dn);
+        }
 
         /// <summary>Đường kính ngoài ống theo DN, bảng B36.10 rút gọn, chỉ để tính cổ mặt bích khi không có danh mục.</summary>
         public static double PipeOd(int dn)

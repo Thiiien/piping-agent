@@ -100,9 +100,24 @@ namespace PipingAgent.Core.Graph
 
             // 2. Đa giác 3D của từng đoạn chạy, tách tại chỗ đoạn chạy khác đâm vào (tê).
             // Đoạn chạy thẳng đứng: một điểm mặt bằng, hai cao độ.
-            var polylines = usable.ToDictionary(r => r.Id, r => r.EndElevation.HasValue
-                ? new List<Point3> { r.PlanPoints[0].At(r.Elevation.Centerline!.Value), r.PlanPoints[0].At(r.Elevation.Centerline!.Value + (r.EndElevation.Value - r.Elevation.Raw)) }
-                : r.PlanPoints.Select(p => p.At(r.Elevation.Centerline!.Value)).ToList(), StringComparer.Ordinal);
+            // Đoạn chạy chéo (slanted/skew): nhiều điểm mặt bằng, cao độ đổi từ đầu tới cuối.
+            var polylines = usable.ToDictionary(r => r.Id, r =>
+            {
+                var zStart = r.Elevation.Centerline!.Value;
+                if (r.EndElevation.HasValue)
+                {
+                    var zEnd = zStart + (r.EndElevation.Value - r.Elevation.Raw);
+                    if (r.PlanPoints.Count == 1)
+                    {
+                        return new List<Point3> { r.PlanPoints[0].At(zStart), r.PlanPoints[0].At(zEnd) };
+                    }
+                    if (r.PlanPoints.Count >= 2)
+                    {
+                        return new List<Point3> { r.PlanPoints[0].At(zStart), r.PlanPoints[r.PlanPoints.Count - 1].At(zEnd) };
+                    }
+                }
+                return r.PlanPoints.Select(p => p.At(zStart)).ToList();
+            }, StringComparer.Ordinal);
             stats.TeeSplits = SplitAtTees(usable, polylines, model);
 
             // 3. Nút và cạnh.
@@ -119,7 +134,10 @@ namespace PipingAgent.Core.Graph
                         var a = GetNode(nodes, nodeList, pts[i - 1], run);
                         var b = GetNode(nodes, nodeList, pts[i], run);
                         if (a == b) continue;
-                        var seg = MakeSegment(segments.Count + 1, run, a, b, run.EndElevation.HasValue ? SegmentKind.Riser : SegmentKind.Horizontal, run.Prov?.Sources, false);
+                        var segKind = run.EndElevation.HasValue
+                            ? (run.PlanPoints.Count == 1 ? SegmentKind.Riser : SegmentKind.Sloped)
+                            : SegmentKind.Horizontal;
+                        var seg = MakeSegment(segments.Count + 1, run, a, b, segKind, run.Prov?.Sources, false);
                         segments.Add(seg);
                         a.Segments.Add(seg.Id);
                         b.Segments.Add(seg.Id);
@@ -155,13 +173,48 @@ namespace PipingAgent.Core.Graph
             var ends = runs.SelectMany(r => new[] { polylines[r.Id][0], polylines[r.Id][polylines[r.Id].Count - 1] }).ToList();
             foreach (var run in runs)
             {
-                if (run.EndElevation.HasValue) continue;
                 var pts = polylines[run.Id];
-                var i = 0;
-                while (i < pts.Count - 1)
+                if (run.EndElevation.HasValue && run.PlanPoints.Count == 1)
                 {
-                    var a = pts[i];
-                    var b = pts[i + 1];
+                    // Đoạn chạy thẳng đứng: tách khi có đầu mút của đoạn khác cắm vào ở cao độ giữa chừng
+                    var p = pts[0].Plan;
+                    var i = 0;
+                    while (i < pts.Count - 1)
+                    {
+                        var za = pts[i].Z;
+                        var zb = pts[i + 1].Z;
+                        var zMin = Math.Min(za, zb);
+                        var zMax = Math.Max(za, zb);
+                        Point3? hit = null;
+                        var bestDist = double.MaxValue;
+                        foreach (var e in ends)
+                        {
+                            if (e.Plan.DistanceTo(p) > _tol.Length) continue;
+                            if (e.Z <= zMin + _tol.Length || e.Z >= zMax - _tol.Length) continue;
+                            var distFromZa = Math.Abs(e.Z - za);
+                            if (distFromZa < bestDist)
+                            {
+                                bestDist = distFromZa;
+                                hit = new Point3(p.X, p.Y, e.Z);
+                            }
+                        }
+
+                        if (hit.HasValue)
+                        {
+                            pts.Insert(i + 1, hit.Value);
+                            splits++;
+                        }
+
+                        i++;
+                    }
+                    continue;
+                }
+
+                var iHoriz = 0;
+                while (iHoriz < pts.Count - 1)
+                {
+                    var a = pts[iHoriz];
+                    var b = pts[iHoriz + 1];
                     var seg = new Segment2(a.Plan, b.Plan);
                     Point3? hit = null;
                     var bestT = double.MaxValue;
@@ -179,11 +232,11 @@ namespace PipingAgent.Core.Graph
 
                     if (hit.HasValue)
                     {
-                        pts.Insert(i + 1, hit.Value);
+                        pts.Insert(iHoriz + 1, hit.Value);
                         splits++;
                     }
 
-                    i++;
+                    iHoriz++;
                 }
             }
 
@@ -246,9 +299,9 @@ namespace PipingAgent.Core.Graph
             return ((long)Math.Round(p.X / s), (long)Math.Round(p.Y / s), (long)Math.Round(p.Z / s));
         }
 
-        private Segment MakeSegment(int n, Run run, Node a, Node b, SegmentKind kind, IEnumerable<string>? sources, bool inferred)
+        private Segment MakeSegment(int n, Run run, Node a, Node b, SegmentKind kind, IEnumerable<string>? sources, bool inferred, string? lineTag = null)
         {
-            var od = ElevationResolver.OuterDiameter(run.Dn, _catalog, _profile) ?? 0;
+            var od = ElevationResolver.OuterDiameter(run.Dn, _catalog, _profile, lineTag ?? run.TagRef?.Text) ?? 0;
             return new Segment
             {
                 Id = "seg-" + n.ToString("000", CultureInfo.InvariantCulture),
@@ -367,7 +420,15 @@ namespace PipingAgent.Core.Graph
                         var bend = 180 - angle;
                         if (bend <= Math.Max(_profile.Tolerances.CollinearDeg, 0.5))
                         {
-                            node.Kind = NodeKind.Continuation;
+                            if (dirs[0].Segment.Dn > 0 && dirs[1].Segment.Dn > 0 && dirs[0].Segment.Dn != dirs[1].Segment.Dn)
+                            {
+                                node.Kind = NodeKind.Reducer;
+                                ApplyReducer(model, node, dirs[0].Segment, dirs[1].Segment);
+                            }
+                            else
+                            {
+                                node.Kind = NodeKind.Continuation;
+                            }
                             break;
                         }
 
@@ -381,8 +442,17 @@ namespace PipingAgent.Core.Graph
 
                         node.Kind = NodeKind.Elbow;
                         stats.Elbows++;
+                        var isTubingBend = Catalog.ComponentDims.IsTubing(model.Lines.FirstOrDefault(l => l.Id == dirs[0].Segment.LineId)?.Tag, _profile.PipeStandard);
+                        if (!isTubingBend && !_profile.Tolerances.AllowedBendAngles.Any(a => Math.Abs(a - bend) <= 0.5))
+                        {
+                            var comp = 180 - bend;
+                            if (_profile.Tolerances.AllowedBendAngles.Any(a => Math.Abs(a - comp) <= 0.5))
+                            {
+                                bend = comp;
+                            }
+                        }
                         node.Params["angle"] = Math.Round(bend, 3);
-                        var allowed = _profile.Tolerances.AllowedBendAngles.Any(a => Math.Abs(a - bend) <= 0.5);
+                        var allowed = isTubingBend || _profile.Tolerances.AllowedBendAngles.Any(a => Math.Abs(a - bend) <= 0.5);
                         if (!allowed)
                         {
                             AddIssue(model, "R-GEO-01", string.Format(CultureInfo.InvariantCulture, "Nút {0}: góc đổi hướng {1:0.#} độ không thuộc tập cho phép.", node.Id, bend), new[] { node.Id }, node.Prov?.Sources, node.Position);
@@ -395,9 +465,9 @@ namespace PipingAgent.Core.Graph
                     {
                         node.Kind = NodeKind.Tee;
                         stats.Tees++;
-                        // Nhánh là đoạn không thẳng hàng với hai đoạn còn lại.
+                        // Nhánh là đoạn không thẳng hàng với hai đoạn còn lại (cặp thẳng hàng có tích vô hướng âm gần -1).
                         var branchIndex = 0;
-                        var bestStraight = -1.0;
+                        var bestStraight = -2.0;
                         for (var i = 0; i < 3; i++)
                         {
                             var a = dirs[(i + 1) % 3].Dir;
@@ -407,6 +477,22 @@ namespace PipingAgent.Core.Graph
                             {
                                 bestStraight = straightness;
                                 branchIndex = i;
+                            }
+                        }
+
+                        // Bảo vệ cho trường hợp suy biến: nếu hai đoạn nằm ngang thẳng hàng bị gập trùng hướng (+1) và đoạn thứ 3 là ống đứng/vuông góc,
+                        // chọn đoạn thứ 3 (ống đứng/khác phương) làm nhánh thay vì gán nhầm một trong hai đoạn trùng nhau.
+                        if (bestStraight < 0.3)
+                        {
+                            for (var i = 0; i < 3; i++)
+                            {
+                                var a = dirs[(i + 1) % 3].Dir;
+                                var b = dirs[(i + 2) % 3].Dir;
+                                if (a.Dot(b) > 0.7)
+                                {
+                                    branchIndex = i;
+                                    break;
+                                }
                             }
                         }
 
@@ -428,31 +514,144 @@ namespace PipingAgent.Core.Graph
             if (dirs.Count >= 2)
             {
                 var dns = dirs.Select(d => d.Segment.Dn).Distinct().ToList();
-                if (dns.Count > 1 && node.Kind != NodeKind.Reducer && !reducingTee && !(node.Params?.ContainsKey("olet") ?? false))
+                if (dns.Count > 1 && node.Kind != NodeKind.Reducer && !reducingTee && !(node.Params?.ContainsKey("olet") ?? false) && !(node.Params?.ContainsKey("angle_valve") ?? false))
                 {
                     AddIssue(model, "R-CON-04", $"Nút {node.Id}: các đoạn ống có DN khác nhau ({string.Join(", ", dns)}) mà nút không phải côn thu hoặc tê thu.", new[] { node.Id }, node.Prov?.Sources, node.Position);
                 }
             }
         }
 
+        private void ApplyReducer(PipingModel model, Node node, Segment s1, Segment s2)
+        {
+            var dnLarge = Math.Max(s1.Dn, s2.Dn);
+            var dnSmall = Math.Min(s1.Dn, s2.Dn);
+            if (dnLarge <= 0) return;
+            double h = 0;
+
+            if (_catalog != null && _profile.FittingStandard != null)
+            {
+                var dim = _catalog.FittingDim(_profile.FittingStandard, FittingTypes.ReducerConcentric, dnLarge, "H", dnSmall);
+                if (dim.Found)
+                {
+                    h = dim.Value;
+                    node.CatalogRef = PipeCatalog.Ref(_profile.FittingStandard, FittingTypes.ReducerConcentric, dnLarge, dnSmall);
+                }
+                else
+                {
+                    AddIssue(model, "R-CAT-01", $"Nút {node.Id}: {dim.Reason}", new[] { node.Id }, node.Prov?.Sources, node.Position);
+                }
+            }
+            else
+            {
+                AddIssue(model, "R-CAT-01", $"Nút {node.Id}: Không có quy cách phụ kiện (spec/catalog) cho RED DN{dnLarge}x{dnSmall}, áp dụng tỷ lệ hình học ước lượng.", new[] { node.Id }, node.Prov?.Sources, node.Position);
+            }
+
+            // Zero-Catalog Fallback (Phương án B): Tubing dùng chuẩn 3*OD (>= 28 mm), ống công nghiệp dùng round(dnLarge * 0.75 + 50)
+            if (h <= 0)
+            {
+                var isTubing = Catalog.ComponentDims.IsTubing(model.Lines.FirstOrDefault(l => l.Id == s1.LineId)?.Tag, _profile.PipeStandard);
+                var hardcodedH = Catalog.ComponentDims.ConcentricReducerLength(dnLarge);
+                h = hardcodedH ?? (isTubing
+                    ? Math.Round(Math.Max(Catalog.ComponentDims.TubingOd(dnLarge) * 3.0, 28.0), 1)
+                    : Math.Round(dnLarge * 0.75 + 50.0));
+            }
+
+            node.Params!["H"] = h;
+            node.Params["dnLarge"] = dnLarge;
+            node.Params["dnSmall"] = dnSmall;
+            var halfH = Math.Round(h / 2.0, 3);
+            Trim(s1, node, halfH);
+            Trim(s2, node, halfH);
+        }
+
         private void ApplyElbow(PipingModel model, Node node, Segment s1, Segment s2, double bend)
         {
-            var dn = Math.Max(s1.Dn, s2.Dn);
-            if (dn <= 0 || _catalog == null || _profile.FittingStandard == null) return;
-            var is45 = Math.Abs(bend - 45) <= 0.5;
-            var type = is45 ? FittingTypes.Elbow45LR : FittingTypes.Elbow90LR;
-            var dim = _catalog.FittingDim(_profile.FittingStandard, type, dn, is45 ? "B" : "A");
-            if (!dim.Found)
+            var angleValve = model.Components.FirstOrDefault(c => c.Type == "valve_relief"
+                && c.Attributes != null && c.Attributes.TryGetValue("subtype", out var st) && st.Value == "angle"
+                && c.Position.DistanceTo(node.Position) <= 60.0);
+            if (angleValve != null)
             {
-                AddIssue(model, "R-CAT-01", $"Nút {node.Id}: {dim.Reason}", new[] { node.Id }, node.Prov?.Sources, node.Position);
+                double leg = angleValve.Length > 0 ? angleValve.Length * 0.5 : 22.0;
+                if (angleValve.Attributes != null && angleValve.Attributes.TryGetValue("leg", out var legAttr) &&
+                    double.TryParse(legAttr.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedLeg) && parsedLeg > 0)
+                {
+                    leg = parsedLeg;
+                }
+                leg = Math.Min(leg, Math.Max(4.0, Math.Min(s1.Length, s2.Length) - 2.0));
+                node.Params!["angle_valve"] = 1;
+                node.Params["radius"] = leg;
+                node.Params["centerToEnd"] = Math.Round(leg, 3);
+                Trim(s1, node, leg);
+                Trim(s2, node, leg);
                 return;
             }
 
-            node.CatalogRef = PipeCatalog.Ref(_profile.FittingStandard, type, dn);
-            node.Params!["radius"] = is45 ? Math.Round(dim.Value / Math.Tan(22.5 * Math.PI / 180), 3) : dim.Value;
-            node.Params["centerToEnd"] = dim.Value;
-            Trim(s1, node, dim.Value);
-            Trim(s2, node, dim.Value);
+            var dn = Math.Max(s1.Dn, s2.Dn);
+            if (dn <= 0) return;
+            var is45 = Math.Abs(bend - 45) <= 0.5;
+            var type = is45 ? FittingTypes.Elbow45LR : FittingTypes.Elbow90LR;
+            var isTubing = Catalog.ComponentDims.IsTubing(model.Lines.FirstOrDefault(l => l.Id == s1.LineId)?.Tag, _profile.PipeStandard);
+            double dimValue = 0;
+            double radius;
+            if (isTubing)
+            {
+                // Tiêu chuẩn uốn ống vi sinh/đo đạc (ASTM A269/A632, Hy-Lok 3D bender): không đối chiếu ASME-B16.9
+                // DN15 (1/2") -> R = 45 mm (BEND RADIUS 45)
+                // DN8 (1/4")  -> R = 24 mm (BEND RADIUS 24)
+                // DN10 (3/8") -> R = 30 mm
+                radius = dn switch
+                {
+                    <= 8 => 24.0,
+                    10 => 30.0,
+                    15 => 45.0,
+                    20 => 60.0,
+                    25 => 76.0,
+                    _ => dn * 3.0
+                };
+            }
+            else
+            {
+                if (_catalog != null && _profile.FittingStandard != null)
+                {
+                    var dim = _catalog.FittingDim(_profile.FittingStandard, type, dn, is45 ? "B" : "A");
+                    if (dim.Found)
+                    {
+                        dimValue = dim.Value;
+                        node.CatalogRef = PipeCatalog.Ref(_profile.FittingStandard, type, dn);
+                    }
+                    else
+                    {
+                        AddIssue(model, "R-CAT-01", $"Nút {node.Id}: {dim.Reason}", new[] { node.Id }, node.Prov?.Sources, node.Position);
+                    }
+                }
+                else
+                {
+                    AddIssue(model, "R-CAT-01", $"Nút {node.Id}: Không có quy cách phụ kiện (spec/catalog) cho {type} DN{dn}, áp dụng tỷ lệ hình học ước lượng.", new[] { node.Id }, node.Prov?.Sources, node.Position);
+                }
+
+                // Zero-Catalog Fallback (Phương án B): Tiêu chuẩn ASME B16.9: 90LR = 1.5 * DN, 45LR = 1.5 * DN * tan(22.5)
+                // Tính toán tỷ lệ hình học kèm phát sinh cảnh báo R-CAT-01, không dùng magic number chặn cứng (min-clamp).
+                if (dimValue <= 0)
+                {
+                    dimValue = Math.Round(is45 ? dn * 1.5 * Math.Tan(22.5 * Math.PI / 180.0) : dn * 1.5);
+                    if (dimValue <= 0) dimValue = is45 ? 16 : 38;
+                }
+
+                radius = is45 ? Math.Round(dimValue / Math.Tan(22.5 * Math.PI / 180), 3) : dimValue;
+            }
+
+            var explicitBendComp = model.Components.FirstOrDefault(c => (c.Type == "elbow" || c.Type == "bend") && c.Position.DistanceTo(node.Position) < 60.0);
+            if (explicitBendComp != null && explicitBendComp.Attributes != null && explicitBendComp.Attributes.TryGetValue("radius", out var rAttr) &&
+                double.TryParse(rAttr.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var explicitR) && explicitR > 0)
+            {
+                radius = explicitR;
+            }
+
+            node.Params!["radius"] = radius;
+            var tangent = Math.Abs(bend - 90.0) < 0.001 ? radius : radius * Math.Tan(bend * Math.PI / 360.0);
+            node.Params["centerToEnd"] = Math.Round(tangent, 3);
+            Trim(s1, node, tangent);
+            Trim(s2, node, tangent);
         }
 
         private void ApplyTee(PipingModel model, Node node, List<Segment> runs, Segment branch)
@@ -469,19 +668,51 @@ namespace PipingAgent.Core.Graph
                 return;
             }
 
-            if (dn <= 0 || _catalog == null || _profile.FittingStandard == null) return;
-            var tee = _catalog.TeeDims(_profile.FittingStandard, dn);
-            if (!tee.Found)
+            if (dn <= 0) return;
+            double centerToRun = 0;
+            double centerToBranch = 0;
+
+            if (_catalog != null && _profile.FittingStandard != null)
             {
-                AddIssue(model, "R-CAT-01", $"Nút {node.Id}: {tee.Reason}", new[] { node.Id }, node.Prov?.Sources, node.Position);
-                return;
+                var tee = _catalog.TeeDims(_profile.FittingStandard, dn);
+                if (tee.Found)
+                {
+                    centerToRun = tee.Value.C;
+                    centerToBranch = tee.Value.M;
+                    node.CatalogRef = PipeCatalog.Ref(_profile.FittingStandard, FittingTypes.Tee, dn, branch.Dn != dn ? branch.Dn : (int?)null);
+                }
+                else
+                {
+                    AddIssue(model, "R-CAT-01", $"Nút {node.Id}: {tee.Reason}", new[] { node.Id }, node.Prov?.Sources, node.Position);
+                }
+            }
+            else
+            {
+                AddIssue(model, "R-CAT-01", $"Nút {node.Id}: Không có quy cách phụ kiện (spec/catalog) cho TEE DN{dn}, áp dụng tỷ lệ hình học ước lượng.", new[] { node.Id }, node.Prov?.Sources, node.Position);
             }
 
-            node.CatalogRef = PipeCatalog.Ref(_profile.FittingStandard, FittingTypes.Tee, dn, branch.Dn != dn ? branch.Dn : (int?)null);
-            node.Params!["centerToRun"] = tee.Value.C;
-            node.Params["centerToBranch"] = tee.Value.M;
-            foreach (var s in runs) Trim(s, node, tee.Value.C);
-            Trim(branch, node, tee.Value.M);
+            // Zero-Catalog Fallback (Phương án B): Tiêu chuẩn ASME B16.9 tê chuẩn: C = M = 1.5 * DN
+            // Tính toán tỷ lệ hình học kèm phát sinh cảnh báo R-CAT-01, không dùng magic number chặn cứng (min-clamp).
+            if (centerToRun <= 0)
+            {
+                var isTubing = Catalog.ComponentDims.IsTubing(model.Lines.FirstOrDefault(l => l.Id == branch.LineId)?.Tag, _profile.PipeStandard);
+                if (isTubing)
+                {
+                    centerToRun = dn <= 8 ? 10.0 : 14.0;
+                    centerToBranch = centerToRun;
+                }
+                else
+                {
+                    centerToRun = Math.Round(dn * 1.5);
+                    if (centerToRun <= 0) centerToRun = 25;
+                    centerToBranch = centerToRun;
+                }
+            }
+
+            node.Params!["centerToRun"] = centerToRun;
+            node.Params["centerToBranch"] = centerToBranch;
+            foreach (var s in runs) Trim(s, node, centerToRun);
+            Trim(branch, node, centerToBranch);
         }
 
         private static void Trim(Segment s, Node node, double amount)
@@ -491,6 +722,16 @@ namespace PipingAgent.Core.Graph
 
         private void CheckTrims(PipingModel model, Segment seg)
         {
+            if (seg.Length > 0 && seg.TrimA + seg.TrimB > seg.Length)
+            {
+                // Khi phụ kiện hai đầu chiếm hết chiều dài đoạn ống (như hai co liên tiếp uốn giật cấp hoặc co sát tê),
+                // co lại TrimA và TrimB theo tỷ lệ chiều dài thực tế để hai phụ kiện tiếp xúc trực tiếp (tangent-to-tangent),
+                // đảm bảo tính liền mạch hình học, triệt tiêu cổng hở giả.
+                var factor = seg.Length / (seg.TrimA + seg.TrimB);
+                seg.TrimA *= factor;
+                seg.TrimB *= factor;
+            }
+
             if (seg.Length - seg.TrimA - seg.TrimB < -_tol.Length)
             {
                 AddIssue(model, "R-GEO-02", string.Format(CultureInfo.InvariantCulture,

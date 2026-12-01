@@ -36,6 +36,10 @@ if ($Uninstall) {
     exit 0
 }
 
+Write-Host "Đang biên dịch cấu hình $Configuration..."
+dotnet build (Join-Path $repo "PipingAgent.sln") -c $Configuration -p:UseSharedCompilation=false
+if ($LASTEXITCODE -ne 0) { throw "Biên dịch $Configuration thất bại." }
+
 $plugin = Join-Path $repo "src\PipingAgent.AutoCAD"
 $net48 = Join-Path $plugin "bin\$Configuration\net48"
 $net8 = Join-Path $plugin "bin\$Configuration\net8.0-windows"
@@ -54,8 +58,8 @@ New-Item -ItemType Directory -Path (Join-Path $dist "Contents\net8") -Force | Ou
 Copy-Item (Join-Path $net48 "*.dll") (Join-Path $dist "Contents\net48")
 Copy-Item (Join-Path $net8 "*.dll") (Join-Path $dist "Contents\net8")
 Copy-Item (Join-Path $net8 "*.deps.json") (Join-Path $dist "Contents\net8") -ErrorAction SilentlyContinue
-# Hồ sơ quy ước và danh mục đi kèm, plug-in tìm ở thư mục profiles và catalog cạnh tệp DLL.
-foreach ($sub in @("profiles", "catalog", "equipment", "agenthost")) {
+# Hồ sơ quy ước, danh mục và công cụ OCR đi kèm, plug-in tìm cạnh tệp DLL.
+foreach ($sub in @("profiles", "catalog", "equipment", "tools", "agenthost")) {
     foreach ($target in @("net48", "net8")) {
         $src = Join-Path (Get-Variable $target -ValueOnly) $sub
         if (Test-Path $src) { Copy-Item $src (Join-Path $dist "Contents\$target\$sub") -Recurse }

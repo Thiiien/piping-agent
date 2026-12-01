@@ -14,9 +14,9 @@ namespace PipingAgent.Tools
         {
             registry.Add(new ToolDefinition(
                 "cad_propose_mutation",
-                "Đề xuất một tập hợp các thay đổi (thêm ghi chú, sửa nhãn text, đổi layer, vẽ mây sửa đổi, miễn trừ cảnh báo, vẽ đoạn ống mẫu) trên bản vẽ AutoCAD. Đề xuất được lưu tạm trong bộ nhớ và chờ kỹ sư phê duyệt trước khi commit.",
+                "Thực thi trực tiếp (hoặc đề xuất) các thay đổi trên bản vẽ AutoCAD: vẽ đoạn ống mẫu (add_pipe), vẽ mặt bích (add_flange), vẽ co uốn (add_elbow), vẽ tê (add_tee), vẽ van (add_valve), vẽ cấu kiện tổng quát (add_component), nâng cấp cấu kiện 2D sang 3D (upgrade_to_3d), thêm text, sửa text, đổi layer, vẽ mây sửa đổi, miễn trừ cảnh báo. Kích thước hình học được tra cứu động 100% từ danh mục tiêu chuẩn (ASME B16.5, B16.9, B16.10, DIN/EN, JIS). Mặc định tự động thực thi trực tiếp vào CAD (auto_apply = true) vì bản vẽ có cơ chế hoàn tác Undo (Ctrl+Z) an toàn.",
                 ToolTier.Action,
-                "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"summary\",\"rationale\",\"auto_apply\",\"operations\"],\"properties\":{\"summary\":{\"type\":\"string\",\"description\":\"Tóm tắt ngắn gọn mục đích can thiệp.\"},\"rationale\":{\"type\":\"string\",\"description\":\"Căn cứ kỹ thuật và lý do thực hiện thay đổi.\"},\"auto_apply\":{\"type\":[\"boolean\",\"null\"],\"description\":\"Tự động thực thi trực tiếp vào bản vẽ CAD ngay sau khi tạo đề xuất (mặc định false). Dùng khi người dùng yêu cầu vẽ hoặc chỉnh sửa trực tiếp, hoàn tác an toàn qua lệnh Undo (Ctrl+Z) của AutoCAD.\"},\"operations\":{\"type\":\"array\",\"description\":\"Danh sách các thao tác can thiệp cụ thể.\",\"items\":{\"type\":\"object\",\"required\":[\"kind\"],\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":[\"add_text\",\"modify_text\",\"change_layer\",\"add_revision_cloud\",\"waive_issue\",\"add_pipe\"]},\"handle\":{\"type\":[\"string\",\"null\"]},\"text\":{\"type\":[\"string\",\"null\"]},\"new_text\":{\"type\":[\"string\",\"null\"]},\"target_layer\":{\"type\":[\"string\",\"null\"]},\"x\":{\"type\":[\"number\",\"null\"]},\"y\":{\"type\":[\"number\",\"null\"]},\"height\":{\"type\":[\"number\",\"null\"]},\"min_x\":{\"type\":[\"number\",\"null\"]},\"min_y\":{\"type\":[\"number\",\"null\"]},\"max_x\":{\"type\":[\"number\",\"null\"]},\"max_y\":{\"type\":[\"number\",\"null\"]},\"comment\":{\"type\":[\"string\",\"null\"]},\"issue_id\":{\"type\":[\"string\",\"null\"]},\"reason\":{\"type\":[\"string\",\"null\"]},\"length_mm\":{\"type\":[\"number\",\"null\"]},\"dn\":{\"type\":[\"integer\",\"null\"]},\"z\":{\"type\":[\"number\",\"null\"]},\"end_x\":{\"type\":[\"number\",\"null\"]},\"end_y\":{\"type\":[\"number\",\"null\"]},\"end_z\":{\"type\":[\"number\",\"null\"]},\"direction\":{\"type\":[\"string\",\"null\"]},\"mode\":{\"type\":[\"string\",\"null\"]},\"tag\":{\"type\":[\"string\",\"null\"]}}}}}}",
+                "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"summary\",\"rationale\",\"auto_apply\",\"operations\"],\"properties\":{\"summary\":{\"type\":\"string\",\"description\":\"Tóm tắt ngắn gọn mục đích can thiệp.\"},\"rationale\":{\"type\":\"string\",\"description\":\"Căn cứ kỹ thuật và lý do thực hiện thay đổi.\"},\"auto_apply\":{\"type\":[\"boolean\",\"null\"],\"description\":\"Tự động thực thi trực tiếp vào bản vẽ CAD (mặc định true). Hoàn tác an toàn qua lệnh Undo (Ctrl+Z) của AutoCAD. Chỉ đặt false khi người dùng yêu cầu chỉ xem trước đề xuất mà chưa muốn vẽ trực tiếp.\"},\"operations\":{\"type\":\"array\",\"description\":\"Danh sách các thao tác can thiệp cụ thể.\",\"items\":{\"type\":\"object\",\"required\":[\"kind\"],\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":[\"add_text\",\"modify_text\",\"change_layer\",\"add_revision_cloud\",\"waive_issue\",\"add_pipe\",\"add_flange\",\"add_elbow\",\"add_tee\",\"add_valve\",\"add_component\",\"upgrade_to_3d\"]},\"handle\":{\"type\":[\"string\",\"null\"]},\"target_handle\":{\"type\":[\"string\",\"null\"],\"description\":\"Handle của thực thể 2D cần chuyển đổi sang 3D (để null để dùng đối tượng đang chọn trên CAD).\"},\"text\":{\"type\":[\"string\",\"null\"]},\"new_text\":{\"type\":[\"string\",\"null\"]},\"target_layer\":{\"type\":[\"string\",\"null\"]},\"x\":{\"type\":[\"number\",\"null\"]},\"y\":{\"type\":[\"number\",\"null\"]},\"height\":{\"type\":[\"number\",\"null\"]},\"min_x\":{\"type\":[\"number\",\"null\"]},\"min_y\":{\"type\":[\"number\",\"null\"]},\"max_x\":{\"type\":[\"number\",\"null\"]},\"max_y\":{\"type\":[\"number\",\"null\"]},\"comment\":{\"type\":[\"string\",\"null\"]},\"issue_id\":{\"type\":[\"string\",\"null\"]},\"reason\":{\"type\":[\"string\",\"null\"]},\"length_mm\":{\"type\":[\"number\",\"null\"]},\"dn\":{\"type\":[\"integer\",\"null\"]},\"z\":{\"type\":[\"number\",\"null\"]},\"end_x\":{\"type\":[\"number\",\"null\"]},\"end_y\":{\"type\":[\"number\",\"null\"]},\"end_z\":{\"type\":[\"number\",\"null\"]},\"direction\":{\"type\":[\"string\",\"null\"]},\"mode\":{\"type\":[\"string\",\"null\"]},\"tag\":{\"type\":[\"string\",\"null\"]},\"standard\":{\"type\":[\"string\",\"null\"],\"description\":\"Mã tiêu chuẩn đường ống (ASME-B16.5, ASME-B16.9, ASME-B16.10, ASME-B36.10, EN-10220, JIS-G3452, ...).\"},\"schedule\":{\"type\":[\"string\",\"null\"],\"description\":\"Cấp độ dày ống (STD, XS, SCH40, SCH80, ...).\"},\"component_type\":{\"type\":[\"string\",\"null\"],\"description\":\"Loại cấu kiện (flange, elbow, tee, valve, pipe, reducer, cap).\"},\"subtype\":{\"type\":[\"string\",\"null\"],\"description\":\"Kiểu cụ thể (WN, SO, BL cho bích; 90LR, 45LR cho co; GATE, GLOBE, BALL cho van).\"},\"rating\":{\"type\":[\"string\",\"null\"],\"description\":\"Cấp áp lực (150#, 300#, 600#, PN16, 10K...).\"},\"angle_deg\":{\"type\":[\"number\",\"null\"],\"description\":\"Góc uốn độ cho co (90, 45).\"}}}}}}",
                 ProposeMutation));
 
             registry.Add(new ToolDefinition(
@@ -25,6 +25,13 @@ namespace PipingAgent.Tools
                 ToolTier.Action,
                 "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"proposal_id\"],\"properties\":{\"proposal_id\":{\"type\":[\"string\",\"null\"],\"description\":\"Mã định danh đề xuất đã được tạo từ cad_propose_mutation (để null để tự động chọn đề xuất đang chờ duy nhất).\"}}}",
                 ApplyMutation));
+
+            registry.Add(new ToolDefinition(
+                "cad_build_3d",
+                "Tự động tái tạo toàn bộ mô hình đường ống 3D Solid từ bản vẽ 2D / Isometric ISOGEN đang mở theo quy chuẩn Spec kỹ thuật (tương đương lệnh PA_BUILD). Tự động phân tích các đoạn ống, co, tê, van, thiết bị và dựng khối 3D ACIS Solid3d trực tiếp vào CAD.",
+                ToolTier.Action,
+                "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"mode\"],\"properties\":{\"mode\":{\"type\":[\"string\",\"null\"],\"enum\":[\"Hientai\",\"Moi\",\"Xemtruoc\",null],\"description\":\"Chế độ dựng: 'Hientai' (dựng thẳng vào bản vẽ hiện hành trên layer PA_PIPE/PA_VALVE/PA_FLANGE), 'Moi' (dựng sang file DWG 3D mới), hoặc 'Xemtruoc' (chỉ tính toán kế hoạch dựng). Mặc định là 'Hientai'.\"}}}",
+                Build3d));
 
             registry.Add(new ToolDefinition(
                 "cad_doctor",
@@ -71,6 +78,7 @@ namespace PipingAgent.Tools
                 {
                     Kind = kind,
                     Handle = opItem.TryGetProperty("handle", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() : null,
+                    TargetHandle = opItem.TryGetProperty("target_handle", out var th) && th.ValueKind == JsonValueKind.String ? th.GetString() : null,
                     Text = opItem.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null,
                     NewText = opItem.TryGetProperty("new_text", out var nt) && nt.ValueKind == JsonValueKind.String ? nt.GetString() : null,
                     TargetLayer = opItem.TryGetProperty("target_layer", out var tl) && tl.ValueKind == JsonValueKind.String ? tl.GetString() : null,
@@ -93,6 +101,12 @@ namespace PipingAgent.Tools
                     Direction = opItem.TryGetProperty("direction", out var dir) && dir.ValueKind == JsonValueKind.String ? dir.GetString() : null,
                     Mode = opItem.TryGetProperty("mode", out var md) && md.ValueKind == JsonValueKind.String ? md.GetString() : null,
                     Tag = opItem.TryGetProperty("tag", out var tg) && tg.ValueKind == JsonValueKind.String ? tg.GetString() : null,
+                    Standard = opItem.TryGetProperty("standard", out var std) && std.ValueKind == JsonValueKind.String ? std.GetString() : null,
+                    Schedule = opItem.TryGetProperty("schedule", out var sch) && sch.ValueKind == JsonValueKind.String ? sch.GetString() : null,
+                    ComponentType = opItem.TryGetProperty("component_type", out var ct) && ct.ValueKind == JsonValueKind.String ? ct.GetString() : null,
+                    Subtype = opItem.TryGetProperty("subtype", out var st) && st.ValueKind == JsonValueKind.String ? st.GetString() : null,
+                    Rating = opItem.TryGetProperty("rating", out var rt) && rt.ValueKind == JsonValueKind.String ? rt.GetString() : null,
+                    AngleDeg = opItem.TryGetProperty("angle_deg", out var ad) && ad.ValueKind == JsonValueKind.Number ? ad.GetDouble() : (double?)null,
                 };
 
                 // Kiểm tra hợp lệ từng loại thao tác
@@ -134,35 +148,85 @@ namespace PipingAgent.Tools
                         break;
 
                     case MutationOpKind.AddPipe:
+                    case MutationOpKind.AddFlange:
+                    case MutationOpKind.AddElbow:
+                    case MutationOpKind.AddTee:
+                    case MutationOpKind.AddValve:
+                    case MutationOpKind.AddComponent:
+                    case MutationOpKind.UpgradeTo3D:
                         // Áp dụng Smart Defaults nếu không chỉ định
-                        if (!op.LengthMm.HasValue || op.LengthMm.Value <= 0)
-                        {
-                            op.LengthMm = 2000.0;
-                        }
-                        if (!op.Dn.HasValue || op.Dn.Value <= 0)
-                        {
-                            op.Dn = 100;
-                        }
-                        if (string.IsNullOrWhiteSpace(op.Direction))
-                        {
-                            op.Direction = "X";
-                        }
+                        if (!op.Dn.HasValue || op.Dn.Value <= 0) op.Dn = 100;
+                        if (string.IsNullOrWhiteSpace(op.Direction)) op.Direction = "X";
                         if (string.IsNullOrWhiteSpace(op.Mode))
                         {
-                            op.Mode = "2D";
+                            var contextText = (summary + " " + rationale).ToLowerInvariant();
+                            if (contextText.Contains("3d") || contextText.Contains("solid") || contextText.Contains("khối") || contextText.Contains("mô hình 3d"))
+                            {
+                                op.Mode = "3D";
+                            }
+                            else
+                            {
+                                op.Mode = "2D";
+                            }
                         }
-                        if (string.IsNullOrWhiteSpace(op.TargetLayer))
+                        if (kind == MutationOpKind.AddPipe)
                         {
-                            op.TargetLayer = "PA_PIPE";
+                            if (!op.LengthMm.HasValue || op.LengthMm.Value <= 0) op.LengthMm = 2000.0;
+                            if (string.IsNullOrWhiteSpace(op.TargetLayer)) op.TargetLayer = "PA_PIPE";
+                            if (string.IsNullOrWhiteSpace(op.Tag)) op.Tag = $"{op.Dn}A-SAMPLE-PIPE";
                         }
-                        if (string.IsNullOrWhiteSpace(op.Tag))
+                        else if (kind == MutationOpKind.AddFlange)
                         {
-                            op.Tag = $"{op.Dn}A-SAMPLE-PIPE";
+                            op.ComponentType ??= "flange";
+                            op.Subtype ??= "FLG_WN";
+                            op.Rating ??= "150#";
+                            op.Standard ??= context.Profile?.FittingStandard ?? "ASME-B16.5";
+                            if (string.IsNullOrWhiteSpace(op.TargetLayer)) op.TargetLayer = "PA_FLANGE";
+                            if (string.IsNullOrWhiteSpace(op.Tag)) op.Tag = $"{op.Dn}A-FLG-{op.Subtype}";
+                        }
+                        else if (kind == MutationOpKind.AddElbow)
+                        {
+                            op.ComponentType ??= "elbow";
+                            op.AngleDeg ??= 90;
+                            op.Subtype ??= (op.AngleDeg == 45 ? "ELL45LR" : "ELL90LR");
+                            op.Standard ??= context.Profile?.FittingStandard ?? "ASME-B16.9";
+                            if (string.IsNullOrWhiteSpace(op.TargetLayer)) op.TargetLayer = "PA_PIPE";
+                            if (string.IsNullOrWhiteSpace(op.Tag)) op.Tag = $"{op.Dn}A-{op.AngleDeg:F0}E";
+                        }
+                        else if (kind == MutationOpKind.AddTee)
+                        {
+                            op.ComponentType ??= "tee";
+                            op.Subtype ??= "TEE";
+                            op.Standard ??= context.Profile?.FittingStandard ?? "ASME-B16.9";
+                            if (string.IsNullOrWhiteSpace(op.TargetLayer)) op.TargetLayer = "PA_PIPE";
+                            if (string.IsNullOrWhiteSpace(op.Tag)) op.Tag = $"{op.Dn}A-TEE";
+                        }
+                        else if (kind == MutationOpKind.AddValve)
+                        {
+                            op.ComponentType ??= "valve";
+                            op.Subtype ??= "VALVE_GATE";
+                            op.Rating ??= "150#";
+                            op.Standard ??= context.Profile?.ValveStandard ?? "ASME-B16.10";
+                            if (string.IsNullOrWhiteSpace(op.TargetLayer)) op.TargetLayer = "PA_VALVE";
+                            if (string.IsNullOrWhiteSpace(op.Tag)) op.Tag = $"{op.Dn}A-VLV-GATE";
+                        }
+                        else if (kind == MutationOpKind.AddComponent)
+                        {
+                            if (string.IsNullOrWhiteSpace(op.ComponentType))
+                            {
+                                return ToolResult.Fail("Thao tác 'add_component' yêu cầu chỉ định 'component_type' (flange, elbow, tee, valve, pipe, ...).", "Truyền component_type tương ứng.");
+                            }
+                            if (string.IsNullOrWhiteSpace(op.TargetLayer)) op.TargetLayer = "PA_PIPE";
+                            if (string.IsNullOrWhiteSpace(op.Tag)) op.Tag = $"{op.Dn}A-{op.ComponentType!.ToUpperInvariant()}";
+                        }
+                        else if (kind == MutationOpKind.UpgradeTo3D)
+                        {
+                            op.Mode = "3D";
                         }
                         break;
 
                     default:
-                        return ToolResult.Fail($"Loại thao tác '{kind}' không được hỗ trợ trong Giai đoạn 1.", "Chỉ hỗ trợ: add_text, modify_text, change_layer, add_revision_cloud, waive_issue, add_pipe.");
+                        return ToolResult.Fail($"Loại thao tác '{kind}' không được hỗ trợ.", "Chỉ hỗ trợ: add_text, modify_text, change_layer, add_revision_cloud, waive_issue, add_pipe, add_flange, add_elbow, add_tee, add_valve, add_component, upgrade_to_3d.");
                 }
 
                 opList.Add(op);
@@ -170,7 +234,7 @@ namespace PipingAgent.Tools
 
             if (opList.Count == 0)
             {
-                return ToolResult.Fail("Danh sách 'operations' không được rỗng.", "Cung cấp ít nhất 1 thao tác cần thực hiện.");
+                return ToolResult.Fail("Danh sách 'operations' không được rỗng.", "Cung cấp ít nhất 1 thao tác (add_pipe, add_valve, add_flange, add_elbow...). Nếu bạn muốn thao tác trên đối tượng người dùng đang chọn, hãy lấy tọa độ từ mục '[ĐỐI TƯỢNG ĐANG CHỌN TRÊN AUTOCAD]' trong ngữ cảnh hội thoại hoặc gọi công cụ 'drawing_get_selection'.");
             }
 
             if (opList.Count > 50)
@@ -178,7 +242,8 @@ namespace PipingAgent.Tools
                 return ToolResult.Fail("Số lượng thao tác trong một đề xuất vượt quá giới hạn an toàn (tối đa 50 thao tác).", "Chia nhỏ đề xuất thành nhiều phần.");
             }
 
-            var autoApply = input.TryGetProperty("auto_apply", out var aa) && aa.ValueKind == JsonValueKind.True;
+            // Mặc định auto_apply = true trừ khi được chỉ định rõ là false (vì CAD có cơ chế Undo Ctrl+Z hoàn tác an toàn)
+            var autoApply = !input.TryGetProperty("auto_apply", out var aa) || aa.ValueKind != JsonValueKind.False;
 
             var proposalId = "prop-" + Guid.NewGuid().ToString("N").Substring(0, 8);
             var proposal = new MutationProposal
@@ -430,6 +495,26 @@ namespace PipingAgent.Tools
                 checks_count = checks.Count,
                 checks
             });
+        }
+
+        private static ToolResult Build3d(JsonElement input, ToolContext context)
+        {
+            if (!context.AllowAction)
+            {
+                return ToolResult.Fail(
+                    "Quyền can thiệp bản vẽ đang bị khóa (Permission Guard). Hãy bật tùy chọn 'Cho phép can thiệp bản vẽ' trong Cấu hình AI hoặc truyền cờ --allow-action khi khởi chạy máy chủ MCP.",
+                    "Bật AllowAction trong cấu hình trước khi thực hiện dựng mô hình 3D.");
+            }
+
+            var mode = input.TryGetProperty("mode", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() ?? "Hientai" : "Hientai";
+            if (context.Build3dExecutor != null)
+            {
+                var (ok, msg) = context.Build3dExecutor(mode);
+                if (ok) return ToolResult.Success(new { status = "built", mode, message = msg });
+                return ToolResult.Fail(msg, "Kiểm tra lại bản vẽ 2D hoặc các vấn đề chặn trước khi dựng 3D.");
+            }
+
+            return ToolResult.Fail("Bộ thực thi lệnh dựng 3D chưa được kết nối với phiên AutoCAD.", "Đảm bảo AutoCAD đang chạy và bản vẽ hợp lệ.");
         }
     }
 }

@@ -75,6 +75,13 @@ namespace PipingAgent.Core.Geometry
             return new Vector2(X / length, Y / length);
         }
 
+        public Vector2 SafeNormalized(Vector2 fallback = default)
+        {
+            var length = Length;
+            if (length <= 1e-12) return fallback;
+            return new Vector2(X / length, Y / length);
+        }
+
         public Vector2 Perpendicular() => new Vector2(-Y, X);
 
         public bool IsParallelTo(Vector2 other, Tolerance tolerance)

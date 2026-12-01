@@ -205,6 +205,10 @@ namespace PipingAgent.Core.Ir
 
         public int Dn { get; set; }
 
+        /// <summary>Đường kính ngoài, mm (dùng nội bộ / xây dựng 3D, không xuất ra schema IR JSON).</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public double Od { get; set; }
+
         /// <summary>Chiều dài tra từ danh mục, mm.</summary>
         public double Length { get; set; }
 
