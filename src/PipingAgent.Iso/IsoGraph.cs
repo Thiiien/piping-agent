@@ -4102,7 +4102,8 @@ namespace PipingAgent.Iso
                 foreach (var (component, _) in kv.Value.OrderBy(x => x.Along))
                 {
                     var blind = IsBlind(component);
-                    if (first && component.Type == "flange" && !blind)
+                    var isAnyFlange = component.Type == "flange" || component.Type == "flange_blind";
+                    if (first && isAnyFlange && !blind)
                     {
                         component.Axis = axisDir;
                         component.Position = pEnd - axisDir * (component.Length / 2);
@@ -4110,7 +4111,7 @@ namespace PipingAgent.Iso
                     }
                     else
                     {
-                        component.Axis = component.Type == "flange" ? -axisDir : axisDir;
+                        component.Axis = isAnyFlange ? -axisDir : axisDir;
                         component.Position = pEnd + axisDir * (offset + component.Length / 2);
                         offset += component.Length;
                     }
@@ -4202,7 +4203,8 @@ namespace PipingAgent.Iso
         }
 
         private static bool IsBlind(Component c) =>
-            c.Attributes != null && c.Attributes.TryGetValue("description", out var d) && (d.Value ?? string.Empty).ToUpperInvariant().Contains("BLIND");
+            c.Type == "flange_blind"
+            || (c.Attributes != null && c.Attributes.TryGetValue("description", out var d) && (d.Value ?? string.Empty).ToUpperInvariant().Contains("BLIND"));
 
         /// <summary>
         /// Đặt cấu kiện theo đỉnh của đồ thị thay vì theo vị trí giấy, ISO-CMP-03. Trên bản ISOGEN nét ống dừng tại ký hiệu mặt bích và
@@ -4242,7 +4244,7 @@ namespace PipingAgent.Iso
                     continue;
                 }
 
-                if (c.Type == "flange")
+                if (c.Type == "flange" || c.Type == "flange_blind")
                 {
                     // Ký hiệu mặt bích SO có hai đỉnh sát nhau: đỉnh mối nối, là đầu khe mang kích thước mặt đối mặt của van, và đỉnh nét ống
                     // bắt đầu lại sau cổ. Đường chỉ chạm ký hiệu ở độ cao bất kỳ nên so khoảng cách dọc trục; ưu tiên đỉnh của khe có kích thước
@@ -4321,9 +4323,13 @@ namespace PipingAgent.Iso
                 var at = r.Segments.Where(s => s.A == corner || s.B == corner).ToList();
                 if (at.Count != 2 || at[0].Axis == at[1].Axis) continue;
                 var isAngleCorner = at.Any(s => s.Bridged && s.Note != null && s.Note.Contains("van góc"));
-                var nearReliefText = r.Texts.FirstOrDefault(t => t.Center.HasValue && t.Text != null && t.Center.Value.Plan.DistanceTo(corner) < 115.0
-                    && Regex.IsMatch(t.Text, @"\b(PSV|PRV|PS-)\S*", RegexOptions.IgnoreCase));
                 var bomRelief = r.Bom.FirstOrDefault(b => b.Type == "valve_relief");
+                // Chỉ nhận thẻ PS-* (dễ nhầm với Pipe Support PS-019/PS-038) khi BOM có valve_relief hoặc lân cận có PSV/RELIEF/SAFETY
+                var nearReliefText = r.Texts.FirstOrDefault(t => t.Center.HasValue && t.Text != null && t.Center.Value.Plan.DistanceTo(corner) < 115.0
+                    && (Regex.IsMatch(t.Text, @"\b(PSV|PRV)\S*", RegexOptions.IgnoreCase)
+                        || (Regex.IsMatch(t.Text, @"\bPS-\S*", RegexOptions.IgnoreCase)
+                            && (bomRelief != null || r.Texts.Any(rt => rt.Center.HasValue && rt.Text != null && rt.Center.Value.Plan.DistanceTo(t.Center.Value.Plan) < 120.0
+                                && Regex.IsMatch(rt.Text, @"\b(PSV|RELIEF|SAFETY)\b", RegexOptions.IgnoreCase))))));
                 if (!isAngleCorner && nearReliefText == null) continue;
                 if (model.Components.Any(c => c.Type == "valve_relief" && c.Position.DistanceTo(cornerPos) < 55.0)) continue;
 
@@ -4964,9 +4970,10 @@ namespace PipingAgent.Iso
                 switch (row.Type)
                 {
                     case "flange":
+                    case "flange_blind":
                     {
                         var flgStd = _o.Profile?.FittingStandard ?? "ASME-B16.5";
-                        var flgType = upper.Contains("BLIND") || upper.Contains("BL ") ? "FLG_BL" : (upper.Contains("WN") ? "FLG_WN" : "FLG_SO");
+                        var flgType = row.Type == "flange_blind" || upper.Contains("BLIND") || upper.Contains("BL ") ? "FLG_BL" : (upper.Contains("WN") ? "FLG_WN" : "FLG_SO");
                         var catFlg = _o.Catalog.Fitting(flgStd, flgType, dn);
                         if (catFlg.Found)
                         {
@@ -5007,10 +5014,11 @@ namespace PipingAgent.Iso
             switch (row.Type)
             {
                 case "flange":
+                case "flange_blind":
                 {
                     var f = ComponentDims.Flange10K(dn);
                     if (f == null) return null;
-                    return upper.Contains("BLIND") ? f.T : f.HubLength;
+                    return (row.Type == "flange_blind" || upper.Contains("BLIND")) ? f.T : f.HubLength;
                 }
 
                 case "valve_butterfly":

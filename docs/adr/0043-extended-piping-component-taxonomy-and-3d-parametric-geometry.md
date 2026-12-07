@@ -71,3 +71,4 @@ Trong `src/PipingAgent.AutoCAD/Builder/AcadBuilder.cs`:
   - Đóng gói và phát hành plugin AutoCAD bundle mới nhất tới `%APPDATA%\Autodesk\ApplicationPlugins\PipingAgent.bundle`.
 - **Hạn chế**:
   - Với các phụ kiện phi tiêu chuẩn (Specialty Items - SP), nếu bản vẽ không ghi mã hãng trong mô tả BOM, hệ thống sẽ sử dụng kích thước chuẩn hóa từ thư viện ASME B16.5 / B16.9 tương đương theo đường kính danh định DN.
+  - **Đính chính đồng bộ (2026-12-01)**: Trong thực thi hiện tại (`BuildPlanExtras.cs`), chỉ `flange_blind` tra chiều dài/ĐK từ catalog mặt bích (`FLG_BL`) và `spectacle_blind` mượn OD từ `FLG_SO`; các mục `strainer`, `union`, `expansion_joint` dùng công thức tham số theo `Od`/`Dn` (chưa có bảng riêng trong `data/catalog/`). Đồng thời `IsoBom.Classify` bổ sung thêm `FIG.8`, `FIG-8`, `BLANK` cho `spectacle_blind` và ranh giới `\bRED\b` cho reducer.

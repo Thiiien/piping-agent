@@ -80,7 +80,6 @@ namespace PipingAgent.Core.Build
                     break;
 
                 case "olet":
-                case "nipple":
                 case "instrument" when c.OverlapsPipe:
                 {
                     var br = c.BranchDirection.HasValue ? Dir(c.BranchDirection.Value) : Vector3.UnitZ;

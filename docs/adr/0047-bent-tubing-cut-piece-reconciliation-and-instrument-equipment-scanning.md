@@ -77,3 +77,5 @@ Trong `src/PipingAgent.Iso/IsoGraph.cs`:
    - 1 Tê thu (Reducing Tee) chia nhánh hướng lên đỉnh.
    - 1 Thiết bị đo áp suất `PG-215` (`instrument_gauge`) tại tọa độ nhánh đo `(4492.2, 1740.5, 1812.2)`.
 2. Toàn bộ 15/15 bản vẽ PDF trong thư mục `PDF-20261118T082333Z-1-001` và 154/154 bản vẽ trong `CONTAINER 1-20261118T082526Z-1-001` vượt qua kiểm tra tự động (Audit PASS).
+
+> **Đính chính đồng bộ (2026-12-01, kế thừa bởi [GLOSSARY.md](../../GLOSSARY.md) & ADR-0051)**: Trên bản vẽ Isometric Spool, thiết bị đo áp/nhiệt (`PG-*`, `PI-*`, `PT-*`, `TI-*`) không sinh khối trụ `model.Equipment` (`instrument_gauge.json`/`tie_in_nozzle.json` không còn dùng cho isometric) mà được đưa vào `model.Components` với `Type = "instrument"` (dựng hình đồng hồ tham số lớp `INSTRUMENT` theo ADR-0051) hoặc ghi nhận trong `r.Notes`.

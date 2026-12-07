@@ -281,11 +281,14 @@ def run_ocr(pdf_path, out_json_path, page_num=0):
     _run_rotated_pass(crisp_rot_src, (-90, 90, -30, 30), src_scale=rot_scale)
     piping_dims = [
         e for e in entities
-        if e['x'] < pdf_w * 0.72 and re.fullmatch(r'\d{2,4}', e['text'].strip())
+        if e['x'] < pdf_w * 0.72 and pdf_h * 0.16 < e['y'] < pdf_h * 0.92
+        and re.fullmatch(r'[1-9]\d{1,3}', e['text'].strip())
     ]
     if len(piping_dims) < 4:
-        # Bản vẽ nét quá mảnh (< 4 kích thước): tăng nét MinFilter(3) trên lưới ô 2x2 chồng lấn tỷ lệ gốc để không bị nén mất số nhỏ
+        # Bản vẽ nét quá mảnh (< 4 kích thước trong vùng vẽ): tăng nét MinFilter(3) ở 0/-90/90 toàn vùng và lưới 2x2 chồng lấn cho góc nghiêng ±30°
         bold_full = crisp_crop.filter(ImageFilter.MinFilter(3))
+        bold_scaled = crisp_rot_src.filter(ImageFilter.MinFilter(3))
+        _run_rotated_pass(bold_scaled, (-90, 90, 0), src_scale=rot_scale, numeric_only=True)
         for ty in (0, 1):
             for tx in (0, 1):
                 tx0 = int(cw * (0.40 * tx))
@@ -293,7 +296,9 @@ def run_ocr(pdf_path, out_json_path, page_num=0):
                 tx1 = min(cw, int(cw * (0.60 + 0.40 * tx)))
                 ty1 = min(ch, int(ch * (0.60 + 0.40 * ty)))
                 tile = bold_full.crop((tx0, ty0, tx1, ty1))
-                _run_rotated_pass(tile, (-90, 90, 0, -30, 30), src_scale=1.0, numeric_only=True, origin_x=cx0 + tx0, origin_y=cy0 + ty0)
+                if float(np.mean(np.array(tile) < 220)) < 0.001:
+                    continue
+                _run_rotated_pass(tile, (-30, 30), src_scale=1.0, numeric_only=True, origin_x=cx0 + tx0, origin_y=cy0 + ty0)
 
     if not entities:
         with open(out_json_path, 'w', encoding='utf-8') as f:

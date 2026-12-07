@@ -24,3 +24,4 @@ Visual inspection of built 3D DWG output inside AutoCAD revealed three structura
 - Pressure gauges and instruments appear as recognizable 3D yellow gauges with zero red cylinder confusion.
 - Zero internal disconnections between risers, tees, and skew elbows.
 - Shaded AutoCAD views are clean by default while allowing one-click inspection of port rings via layer controls or Build Studio checkbox.
+- **Đính chính bổ sung (2026-12-01)**: Đồng bộ `BuildPlanExtras` bật `OverlapsPipe = true` cho `instrument` gắn theo nhánh phụ (`BranchDirection`), đồng thời giữ cổng `BRANCH`/`HOST` của `olet` tại tim nối gốc nhánh (`c.Position`, khớp đầu đoạn ống nhánh với `gap = 0`) trong khi thân khối 3D của `olet` trong `AcadBuilder` bám từ vỏ ngoài ống chính (`RUNOD/2`) để vừa khít topology vừa chuẩn hình học 3D.
