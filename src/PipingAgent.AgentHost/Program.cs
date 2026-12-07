@@ -47,21 +47,23 @@ ILlmProvider provider = new OpenAiCompatibleProvider(
     config.Temperature ?? 0,
     config.TimeoutSec ?? 180,
     msg => Log(new { ev = "llm_retry", message = msg }));
-var registry = ActionTools.Register(ProfileDraftTools.Register(ReadOnlyTools.Register(new ToolRegistry())));
+var registry = LibraryTools.Register(ActionTools.Register(ProfileDraftTools.Register(ReadOnlyTools.Register(new ToolRegistry()))));
 Log(new { ev = "host_start", config = config.Describe(), tools = registry.Tools.Count });
 
 var selfTest = Arg("--selftest");
 if (selfTest != null)
 {
     // Chế độ tự thử: công cụ chạy ngay trong tiến trình trên một tệp DXF, không cần AutoCAD. Dùng cho kiểm thử tích hợp.
+    var drawing = Arg("--drawing");
     var context = new ToolContext
     {
         AllowAction = true,
-        Catalog = CatalogFiles.LoadLayers(Path.Combine(AppContext.BaseDirectory, "catalog")),
+        Catalog = LibraryLayers.LoadCatalog(AppContext.BaseDirectory, drawing),
+        Pms = LibraryLayers.LoadPms(AppContext.BaseDirectory, drawing),
+        Shapes = LibraryLayers.LoadShapes(AppContext.BaseDirectory, drawing),
         ApplyMutationExecutor = p => (true, "Đã áp dụng đề xuất trong chế độ selftest."),
         Build3dExecutor = m => (true, $"Đã dựng 3D trong chế độ selftest ({m})."),
     };
-    var drawing = Arg("--drawing");
     if (drawing != null)
     {
         var reader = PipingAgent.Dxf.DxfDrawingReader.Open(drawing);
@@ -144,6 +146,24 @@ peer.AsyncRequestHandler = async (method, parameters) =>
                 {
                     sessionLock.Release();
                 }
+            }
+
+        case "library.extract":
+            {
+                var reqEl = parameters ?? throw new RpcException(-32602, "Thiếu tham số library.extract.");
+                var fileName = reqEl.TryGetProperty("fileName", out var fn) ? fn.GetString() ?? "source" : "source";
+                var text = reqEl.TryGetProperty("text", out var tx) ? tx.GetString() ?? string.Empty : string.Empty;
+                LibraryKind? kindHint = reqEl.TryGetProperty("kind", out var kd) && kd.ValueKind == JsonValueKind.String &&
+                    Enum.TryParse<LibraryKind>(kd.GetString(), true, out var parsedKind) ? parsedKind : null;
+                var prompt = DocumentImporter.BuildAiExtractionPrompt(kindHint, fileName, text);
+                var msgs = new object[]
+                {
+                    new { role = "system", content = "Bạn là chuyên gia dữ liệu đường ống (Piping Engineering Data Engineer). Luôn trả về duy nhất JSON hợp lệ theo Schema yêu cầu." },
+                    new { role = "user", content = prompt },
+                };
+                var turn = await provider.CompleteAsync(msgs, Array.Empty<ToolDefinition>(), cts.Token).ConfigureAwait(false);
+                var preview = DocumentImporter.ValidateAiExtractedJson(turn.Text ?? string.Empty, fileName, kindHint);
+                return JsonRpcPeer.ToElement(preview);
             }
 
         case "host.shutdown":

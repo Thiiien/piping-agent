@@ -75,10 +75,23 @@ namespace PipingAgent.AutoCAD.Commands
         private static PanelViewModel CreateModel()
         {
             var model = new PanelViewModel(new AcadHostActions());
+            model.LibraryHost = new AcadLibraryHost();
             model.ProfileSelected += OnProfileSelected;
-            if (PluginApp.Sessions != null) PluginApp.Sessions.ActiveSessionChanged += (_, s) => ShowSession(s);
+            if (PluginApp.Sessions != null)
+            {
+                PluginApp.Sessions.ActiveSessionChanged += (_, s) => ShowSession(s);
+                PluginApp.Sessions.LibrariesReloaded += (_, __) => DispatchToUi(() => _model?.RefreshLibraries());
+            }
             LoadProfiles(model);
             return model;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static void ShowLibraryTab()
+        {
+            if (!IsGuiAvailable()) return;
+            Show();
+            _panel?.SelectLibraryTab();
         }
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
@@ -427,6 +440,8 @@ namespace PipingAgent.AutoCAD.Commands
                         Summary = session.LastEntities != null ? session.LastEntities.Summarize() : null,
                         Model = session.LastResult?.Model,
                         Catalog = session.GetCatalog(),
+                        Pms = session.GetPms(),
+                        Shapes = session.GetShapes(),
                         Profile = session.Profile,
                         AllowAction = allowAction,
                         ApplyMutationExecutor = p => session.ApplyMutation(p),
@@ -436,6 +451,7 @@ namespace PipingAgent.AutoCAD.Commands
                     };
                     foreach (var kvp in session.Proposals) toolContext.Proposals[kvp.Key] = kvp.Value;
                     var registry = ReadOnlyTools.Register(new ToolRegistry());
+                    LibraryTools.Register(registry);
                     ProfileDraftTools.Register(registry);
                     ActionTools.Register(registry);
 
@@ -600,6 +616,7 @@ namespace PipingAgent.AutoCAD.Commands
             ["drawing_query_near"] = ("📐 Đang kiểm tra đối tượng lân cận...", "Truy vấn đối tượng lân cận"),
             ["drawing_get_general_notes"] = ("📝 Đang đọc ghi chú kỹ thuật...", "Đọc ghi chú bản vẽ"),
             ["catalog_lookup"] = ("📖 Đang tra cứu tiêu chuẩn ASME...", "Tra cứu danh mục ASME"),
+            ["library_list_active"] = ("📚 Đang kiểm tra thư viện Catalog & Spec...", "Kiểm tra danh sách Catalog/PMS/Shape"),
             ["ir_get_overview"] = ("🌐 Đang phân tích mô hình mạng ống IR...", "Thống kê mô hình IR"),
             ["ir_get_element"] = ("🔎 Đang xem chi tiết phần tử tuyến ống...", "Xem chi tiết phần tử IR"),
             ["ir_list_issues"] = ("⚠️ Đang rà soát các vấn đề quy tắc...", "Kiểm tra danh sách vấn đề"),
@@ -615,5 +632,202 @@ namespace PipingAgent.AutoCAD.Commands
 
         private static string FormatMcpStep(string tool) =>
             ToolLabels.TryGetValue(tool, out var l) ? l.Step : $"⚙️ Đang thực thi {tool}...";
+    }
+
+    internal sealed class AcadLibraryHost : ILibraryHost
+    {
+        private static string? ActiveDrawingPath => AcApp.DocumentManager.MdiActiveDocument?.Name;
+
+        public IReadOnlyList<LibraryEntryDto> ListLibraryEntries()
+        {
+            var items = LibraryLayers.ListEntries(ProfileStore.PluginDirectory, ActiveDrawingPath);
+            return items.Select(e => new LibraryEntryDto
+            {
+                ScopeCode = e.Scope.ToString().ToLowerInvariant(),
+                ScopeDisplay = e.ScopeDisplay,
+                KindCode = e.Kind.ToString().ToLowerInvariant(),
+                KindDisplay = e.KindDisplay,
+                FileName = e.FileName,
+                FilePath = e.FilePath,
+                DirectoryPath = e.DirectoryPath,
+                Enabled = e.Enabled,
+                IsEditable = e.IsEditable,
+                Verified = e.Verified,
+                Summary = e.Summary,
+                SourceDocument = e.SourceDocument,
+            }).ToList();
+        }
+
+        public LibraryPreviewDto PrepareLibraryImport(string filePath, string? kindCode, string? pageRange)
+        {
+            var kindHint = ParseKindNullable(kindCode);
+            var preview = DocumentImporter.InspectAndPrepare(filePath, kindHint, pageRange, ExtractPdfPages);
+            if (preview.Ok && preview.RequiresAi)
+            {
+                var config = AgentConfig.Load(ActiveDrawingPath);
+                if (!config.Enabled)
+                {
+                    preview.Ok = false;
+                    preview.Errors.Add("Tệp PDF/Markdown tự do cần bật AI Agent (PA_AGENTCONFIG) để tự động bóc tách sang JSON, hoặc dùng file CSV/XLSX/JSON để nạp offline.");
+                }
+                else
+                {
+                    try
+                    {
+                        var timeout = TimeSpan.FromSeconds(Math.Max(60, (config.TimeoutSec ?? 180) * 2));
+                        using (var client = AgentClient.Start(config, ActiveDrawingPath, TimeSpan.FromSeconds(20)))
+                        {
+                            preview = client.ExtractLibraryJson(Path.GetFileName(filePath), preview.ExtractedText ?? string.Empty, kindHint ?? preview.DetectedKind, timeout);
+                            preview.SourcePath = filePath;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        preview.Ok = false;
+                        preview.Errors.Add($"Lỗi gọi AI bóc tách tài liệu: {ex.Message}");
+                    }
+                }
+            }
+
+            var dto = new LibraryPreviewDto
+            {
+                Ok = preview.Ok,
+                KindCode = preview.DetectedKind.ToString().ToLowerInvariant(),
+                SourcePath = preview.SourcePath,
+                SuggestedFileName = preview.SuggestedFileName,
+                Summary = preview.Summary,
+                GeneratedJson = preview.GeneratedJson,
+                Verified = preview.Verified,
+            };
+            dto.Warnings.AddRange(preview.Warnings);
+            dto.Errors.AddRange(preview.Errors);
+            return dto;
+        }
+
+        public string SaveLibraryImport(string scopeCode, string kindCode, string fileName, string jsonContent, string? sourceDocument, bool verified)
+        {
+            var scope = ParseScope(scopeCode);
+            var kind = ParseKindNullable(kindCode) ?? LibraryKind.Catalog;
+            var check = DocumentImporter.ValidateJsonText(jsonContent, fileName, kind);
+            if (!check.Ok)
+            {
+                throw new InvalidOperationException(string.Join(" ", check.Errors));
+            }
+
+            var saved = LibraryLayers.SaveLibraryFile(
+                scope,
+                check.DetectedKind,
+                fileName,
+                check.GeneratedJson,
+                sourceDocument,
+                verified && check.Verified,
+                null,
+                ActiveDrawingPath);
+
+            PluginApp.Sessions?.ReloadLibraries();
+            return saved;
+        }
+
+        public void SetLibraryEntryEnabled(LibraryEntryDto entry, bool enabled)
+        {
+            var scope = ParseScope(entry.ScopeCode);
+            var kind = ParseKindNullable(entry.KindCode) ?? LibraryKind.Catalog;
+            LibraryLayers.SetEntryEnabled(scope, kind, entry.FilePath, enabled, ActiveDrawingPath);
+            PluginApp.Sessions?.ReloadLibraries();
+        }
+
+        public bool RemoveLibraryEntry(LibraryEntryDto entry)
+        {
+            var scope = ParseScope(entry.ScopeCode);
+            var kind = ParseKindNullable(entry.KindCode) ?? LibraryKind.Catalog;
+            var ok = LibraryLayers.RemoveUserFile(scope, kind, entry.FilePath, ActiveDrawingPath);
+            if (ok) PluginApp.Sessions?.ReloadLibraries();
+            return ok;
+        }
+
+        public void ReloadLibraries() => PluginApp.Sessions?.ReloadLibraries();
+
+        public string? PickLibrarySourceFile()
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Chọn tài liệu Catalog / Spec (JSON, CSV, XLSX, PDF, MD)",
+                Filter = "Tất cả tài liệu hỗ trợ|*.json;*.csv;*.tsv;*.xlsx;*.pdf;*.md;*.markdown;*.txt|JSON (*.json)|*.json|Excel / CSV (*.xlsx;*.csv;*.tsv)|*.xlsx;*.csv;*.tsv|PDF / Markdown (*.pdf;*.md)|*.pdf;*.md",
+            };
+            return dlg.ShowDialog() == true ? dlg.FileName : null;
+        }
+
+        public string? PickTemplateSavePath(string defaultFileName, string filter)
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Lưu tệp mẫu Catalog / PMS",
+                FileName = defaultFileName,
+                Filter = filter,
+            };
+            return dlg.ShowDialog() == true ? dlg.FileName : null;
+        }
+
+        public void ExportTemplate(string kindCode, string format, string targetPath)
+        {
+            var isPms = string.Equals(kindCode, "pms", StringComparison.OrdinalIgnoreCase);
+            var isXlsx = string.Equals(format, "xlsx", StringComparison.OrdinalIgnoreCase);
+            if (isPms)
+            {
+                if (isXlsx) DocumentImporter.ExportPmsXlsxTemplate(targetPath);
+                else DocumentImporter.ExportPmsCsvTemplate(targetPath);
+            }
+            else
+            {
+                if (isXlsx) DocumentImporter.ExportCatalogXlsxTemplate(targetPath);
+                else DocumentImporter.ExportCatalogCsvTemplate(targetPath);
+            }
+        }
+
+        public void OpenLibraryFolder(string scopeCode, string kindCode)
+        {
+            var scope = ParseScope(scopeCode);
+            var kind = ParseKindNullable(kindCode) ?? LibraryKind.Catalog;
+            var dir = LibraryLayers.EnsureWritableDirectory(scope, kind, ActiveDrawingPath);
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = dir, UseShellExecute = true });
+            }
+            catch { }
+        }
+
+        private static (bool Ok, IReadOnlyList<string> Pages, string? Error) ExtractPdfPages(string pdfPath)
+        {
+            try
+            {
+                var pages = new List<string>();
+                using var doc = UglyToad.PdfPig.PdfDocument.Open(pdfPath);
+                foreach (var page in doc.GetPages())
+                {
+                    pages.Add(page.Text ?? string.Empty);
+                }
+                return (true, pages, null);
+            }
+            catch (Exception ex)
+            {
+                return (false, Array.Empty<string>(), $"Không mở được PDF: {ex.Message}");
+            }
+        }
+
+        private static LibraryLayerScope ParseScope(string? code) => (code ?? string.Empty).ToLowerInvariant() switch
+        {
+            "company" => LibraryLayerScope.Company,
+            "project" => LibraryLayerScope.Project,
+            "default" => LibraryLayerScope.Default,
+            _ => LibraryLayerScope.Workstation,
+        };
+
+        private static LibraryKind? ParseKindNullable(string? code) => (code ?? string.Empty).ToLowerInvariant() switch
+        {
+            "catalog" => LibraryKind.Catalog,
+            "pms" => LibraryKind.Pms,
+            "shape" => LibraryKind.Shape,
+            _ => null,
+        };
     }
 }

@@ -97,7 +97,7 @@ static int IsoMergeCommand(string[] a)
 
     if (sheets.Count < 1 || outPath == null) { PrintUsage(); return 2; }
     var merged = PipingAgent.Iso.IsoMerge.Merge(sheets, stubs, Path.GetFileName(outPath));
-    var catalog = CatalogFiles.LoadDirectory(Path.Combine(AppContext.BaseDirectory, "catalog"));
+    var catalog = LibraryLayers.LoadCatalog(AppContext.BaseDirectory, outPath);
     var (stats, _) = PipingAgent.Iso.IsoPipeline.Complete(merged, catalog);
     Console.WriteLine($"Gộp {sheets.Count} tờ, {stubs.Count} ống tham chiếu. Đồ thị 3D: {stats}");
     foreach (var issue in merged.Issues.Where(x => x.Severity != Severity.Info)) Console.WriteLine($"  [{issue.Severity}] {issue.RuleId} {issue.Message}");
@@ -123,7 +123,7 @@ static int Iso(string[] a)
     if (a.Length < 1) { PrintUsage(); return 2; }
     var outIndex = Array.IndexOf(a, "--out");
     var outPath = outIndex >= 0 && outIndex + 1 < a.Length ? a[outIndex + 1] : null;
-    var catalog = CatalogFiles.LoadDirectory(Path.Combine(AppContext.BaseDirectory, "catalog"));
+    var catalog = LibraryLayers.LoadCatalog(AppContext.BaseDirectory, a[0]);
     // Cùng một đường chạy với lệnh PA_ISO trong AutoCAD; ở đây chỉ in chi tiết để kiểm tra.
     var run = PipingAgent.Iso.IsoPipeline.Run(a[0], catalog);
     var page = run.Page;

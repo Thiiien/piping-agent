@@ -53,11 +53,11 @@ namespace PipingAgent.AutoCAD.Session
             return session;
         }
 
-        /// <summary>Danh mục ống ba tầng: đi kèm plug-in, công ty ở %PROGRAMDATA%, trạm làm việc ở %LOCALAPPDATA% (ADR-16).</summary>
-        public PipeCatalog Catalog => _catalog ??= CatalogFiles.LoadLayers(
-            ProfileStore.CatalogDirectory,
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PipingAgent", "catalogs"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PipingAgent", "catalogs"));
+        /// <summary>Thông báo khi người dùng nạp thêm hoặc bật/tắt tài liệu Catalog/PMS/Shape (hot-reload, ADR-0056).</summary>
+        public event EventHandler? LibrariesReloaded;
+
+        /// <summary>Danh mục ống đa tầng: đi kèm plug-in, %PROGRAMDATA%, %LOCALAPPDATA% (ADR-16 &amp; ADR-0056).</summary>
+        public PipeCatalog Catalog => _catalog ??= LibraryLayers.LoadCatalog(ProfileStore.PluginDirectory);
 
         private PipingAgent.Core.Equipment.EquipmentLibrary? _equipment;
 
@@ -66,6 +66,30 @@ namespace PipingAgent.AutoCAD.Session
             ProfileStore.EquipmentDirectory,
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PipingAgent", "equipment"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PipingAgent", "equipment"));
+
+        private PipingAgent.Core.Pms.PmsLibrary? _pms;
+
+        /// <summary>Bảng quy cách PMS đa tầng (ADR-0055 &amp; ADR-0056).</summary>
+        public PipingAgent.Core.Pms.PmsLibrary Pms => _pms ??= LibraryLayers.LoadPms(ProfileStore.PluginDirectory);
+
+        private PipingAgent.Core.Shapes.ShapeLibrary? _shapes;
+
+        /// <summary>Kho khuôn hình học tham số (Shape Recipe) đa tầng (ADR-0019, ADR-0055 &amp; ADR-0056).</summary>
+        public PipingAgent.Core.Shapes.ShapeLibrary Shapes => _shapes ??= LibraryLayers.LoadShapes(ProfileStore.PluginDirectory);
+
+        /// <summary>Xóa cache và nạp lại ngay Catalog/PMS/Shape cho toàn bộ bản vẽ đang mở (ADR-0056).</summary>
+        public void ReloadLibraries()
+        {
+            _catalog = null;
+            _pms = null;
+            _shapes = null;
+            foreach (var session in _sessions.Values)
+            {
+                session.InvalidateLibraries();
+            }
+
+            LibrariesReloaded?.Invoke(this, EventArgs.Empty);
+        }
 
         private void OnDocumentToBeDestroyed(object sender, DocumentCollectionEventArgs e)
         {
@@ -105,6 +129,10 @@ namespace PipingAgent.AutoCAD.Session
         public static string CatalogDirectory => Path.Combine(PluginDirectory, "catalog");
 
         public static string EquipmentDirectory => Path.Combine(PluginDirectory, "equipment");
+
+        public static string PmsDirectory => Path.Combine(PluginDirectory, "pms");
+
+        public static string ShapeDirectory => Path.Combine(PluginDirectory, "shapes");
 
         /// <summary>Các tệp hồ sơ đi kèm, bỏ hồ sơ nền chỉ dùng để kế thừa.</summary>
         public static List<string> AvailableProfiles()

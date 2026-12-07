@@ -77,4 +77,86 @@ public class BuildPortsTests
         Assert.Contains("FACE@1000,0,0>v1:A", s);
         Assert.Contains("PIPE@1000,0,0>p1:B", s);
     }
+
+    [Fact]
+    public void Nipple_connects_inline_along_axis()
+    {
+        var plan = new BuildPlan();
+        plan.Pipes.Add(new PipeItem { IrId = "p1", Dn = 50, Od = 60.3, Start = new Point3(0, 0, 0), End = new Point3(962.5, 0, 0) });
+        plan.Components.Add(new ComponentItem { IrId = "n1", Type = "nipple", Subtype = "threaded_or_sw", Dn = 50, Od = 60.3, Length = 75, Axis = Vector3.UnitX, Position = new Point3(1000, 0, 0) });
+        plan.Pipes.Add(new PipeItem { IrId = "p2", Dn = 50, Od = 60.3, Start = new Point3(1037.5, 0, 0), End = new Point3(2000, 0, 0) });
+
+        BuildPorts.Compute(plan);
+        var conns = BuildPorts.Connect(plan);
+
+        var nipple = plan.Components.Single();
+        Assert.Equal(new[] { "A", "B" }, nipple.Ports.Select(p => p.Name).ToArray());
+        Assert.Equal("p1", nipple.Ports[0].MateIrId);
+        Assert.Equal("p2", nipple.Ports[1].MateIrId);
+        Assert.Equal(2, conns.Count);
+    }
+
+    [Fact]
+    public void BuildPlanExtras_preserves_eccentric_dedup_blind_subtypes_and_stacked_blind_flange()
+    {
+        var model = new PipingAgent.Core.Ir.PipingModel();
+        model.Lines.Add(new PipingAgent.Core.Ir.Line { Id = "line-1", Tag = "TEST-100" });
+        model.Nodes.Add(new PipingAgent.Core.Ir.Node { Id = "node-1", Kind = PipingAgent.Core.Ir.NodeKind.OpenEnd, Position = new Point3(0, 0, 0), Segments = new List<string> { "seg-1" } });
+        model.Nodes.Add(new PipingAgent.Core.Ir.Node { Id = "node-2", Kind = PipingAgent.Core.Ir.NodeKind.Reducer, Position = new Point3(1000, 0, 0), Segments = new List<string> { "seg-1", "seg-2" }, Params = new Dictionary<string, double> { ["dnLarge"] = 100, ["dnSmall"] = 50, ["H"] = 102 } });
+        model.Nodes.Add(new PipingAgent.Core.Ir.Node { Id = "node-3", Kind = PipingAgent.Core.Ir.NodeKind.OpenEnd, Position = new Point3(2000, 0, 0), Segments = new List<string> { "seg-2" } });
+        model.Segments.Add(new PipingAgent.Core.Ir.Segment { Id = "seg-1", LineId = "line-1", NodeA = "node-1", NodeB = "node-2", Dn = 100, Od = 114.3, Length = 1000, TrimB = 51 });
+        model.Segments.Add(new PipingAgent.Core.Ir.Segment { Id = "seg-2", LineId = "line-1", NodeA = "node-2", NodeB = "node-3", Dn = 50, Od = 60.3, Length = 1000, TrimA = 51 });
+        model.Runs.Add(new PipingAgent.Core.Ir.Run { Id = "run-1", Dn = 100 });
+
+        model.Components.Add(new PipingAgent.Core.Ir.Component
+        {
+            Id = "cmp-blind", Type = "flange_blind", Dn = 50, Length = 20, Position = new Point3(2200, 0, 0), Axis = -Vector3.UnitX,
+            Attributes = new Dictionary<string, PipingAgent.Core.Ir.AttributeValue> { ["length"] = new() { Value = "20", By = "catalog" } }
+        });
+        model.Components.Add(new PipingAgent.Core.Ir.Component
+        {
+            Id = "cmp-valve", Type = "valve_globe", Dn = 50, Length = 200, Position = new Point3(2090, 0, 0), Axis = Vector3.UnitX,
+            Attributes = new Dictionary<string, PipingAgent.Core.Ir.AttributeValue> { ["length"] = new() { Value = "200", By = "catalog" } }
+        });
+        model.Components.Add(new PipingAgent.Core.Ir.Component
+        {
+            Id = "cmp-ecc", Type = "reducer_eccentric", SegmentId = "seg-1", Dn = 100, Length = 102, Position = new Point3(1000, 0, 0), Axis = Vector3.UnitX,
+            Attributes = new Dictionary<string, PipingAgent.Core.Ir.AttributeValue>
+            {
+                ["subtype"] = new() { Value = "eccentric" },
+                ["dn2"] = new() { Value = "50" },
+                ["offset"] = new() { Value = "27" },
+                ["flat_side"] = new() { Value = "down" },
+            }
+        });
+        model.Components.Add(new PipingAgent.Core.Ir.Component
+        {
+            Id = "cmp-sb", Type = "spectacle_blind", SegmentId = "seg-1", Dn = 100, Length = 15, Position = new Point3(400, 0, 0), Axis = Vector3.UnitX,
+            Attributes = new Dictionary<string, PipingAgent.Core.Ir.AttributeValue> { ["description"] = new() { Value = "SPADE BLIND 150#" } }
+        });
+        model.Components.Add(new PipingAgent.Core.Ir.Component
+        {
+            Id = "cmp-inst", Type = "instrument", SegmentId = "seg-1", Dn = 15, Length = 35, Position = new Point3(600, 0, 0), Axis = Vector3.UnitX,
+            Attributes = new Dictionary<string, PipingAgent.Core.Ir.AttributeValue> { ["branch"] = new() { Value = "0,0,1" } }
+        });
+
+        var plan = BuildPlan.FromModel(model, new BuildOptions());
+        plan.AddExtras(model, new BuildOptions(), null, 300, null, "ASME-B16.5");
+        BuildPorts.Compute(plan);
+        BuildPorts.Connect(plan);
+
+        Assert.DoesNotContain(plan.Skipped, s => s.Contains("cmp-blind", StringComparison.Ordinal));
+        var blind = Assert.Single(plan.Components, c => c.Type == "flange_blind");
+        Assert.Equal("cmp-valve", blind.Ports.Single().MateIrId);
+
+        var ecc = Assert.Single(plan.Components, c => c.Type == "reducer_eccentric");
+        Assert.Equal("eccentric", ecc.Subtype);
+        Assert.Equal(27.0, ecc.Dims["OFFSET"]);
+
+        var sb = Assert.Single(plan.Components, c => c.Type == "spectacle_blind");
+        Assert.Equal("blind", sb.Subtype);
+
+        var inst = Assert.Single(plan.Components, c => c.Type == "instrument");
+        Assert.True(inst.OverlapsPipe);
+    }
 }

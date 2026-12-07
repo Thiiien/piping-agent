@@ -245,8 +245,8 @@ Quy chuẩn hình học bắt buộc trong dựng hình 3D đường ống, tron
 _Avoid_: Co rời, Cổng hở trung gian, Lệch góc tiếp tuyến.
 
 **Hybrid PDF Ingestion (Bộ Nạp PDF Lai Ghép)**:
-Cơ chế phân loại và đọc tài liệu PDF kỹ thuật hai tầng: Tầng 1 sử dụng bộ kiểm tra cấu trúc (pdf-inspector) để phân loại nhanh luồng dữ liệu (TextBased, Scanned, ImageBased/Vector-stroked). Nếu tài liệu chứa lớp văn bản số, trích xuất toạ độ và cấu trúc bảng trực tiếp; nếu tài liệu là nét vẽ hình học SHX hoặc bản quét raster, tự động chuyển tiếp sang mô hình OCR chuyên dụng và thuật toán phân tích nét hình học.
-_Avoid_: Ép buộc OCR mù quáng cho mọi tệp, Bỏ sót nét chữ SHX dạng vector.
+Cơ chế phân loại và đọc tài liệu PDF kỹ thuật hai tầng: Tầng 1 kiểm tra trực tiếp luồng PDF qua `PdfPig` (`IsoPdfReader.ShouldAutoOcr`) để phát hiện nhanh tài liệu chứa lớp văn bản số đủ điều kiện hay bản vẽ SHX/quét raster. Nếu chứa văn bản số chuẩn, trích xuất tọa độ và bảng trực tiếp; nếu là nét chữ SHX nổ nét hoặc bản quét raster, tự động chuyển sang RapidOCR (`pdf_ocr.py`) và phân tích nét hình học.
+_Avoid_: Ép buộc OCR mù quáng cho mọi tệp, Bỏ sót nét chữ SHX dạng vector, Firecrawl `pdf-inspector`.
 
 **BOM-Constrained Component Reconciliation (Đối Chiếu Khớp Nối Cấu Kiện Theo BOM)**:
 Quy trình nhận diện và định vị cấu kiện đường ống (van, phụ kiện nối, côn thu, nút bịt) bằng cách giao thoa giữa ký hiệu hình học đồ hoạ trên tuyến ống với danh mục vật tư BOM đã được bóc tách. Mỗi cấu kiện trên tuyến phải khớp với một mục vật tư trong BOM về chủng loại, kích thước danh định và chiều dài lắp đặt (face-to-face), đảm bảo mô hình 3D có đầy đủ phụ kiện thay vì chỉ là đường ống trơn.
@@ -276,9 +276,29 @@ _Avoid_: Áp đặt ngưỡng tối thiểu cố định hay dùng chung mã par
 Nguyên tắc dựng co góc nối bất kỳ (`90°`, `135°`, uốn góc tùy ý) với hai cánh tiếp tuyến đối xứng bằng đúng giá trị cắt hiệu dụng nhỏ hơn (`tAvg = min(t1, t2)`), đồng thời kéo đầu đoạn ống bên phía có trim lớn hơn chạm khít đúng điểm tiếp tuyến `tAvg` của mặt cung co để triệt tiêu hoàn toàn khe hở 3D khi co bị co chống chồng khớp một phía.
 _Avoid_: Giữ đầu ống ở khoảng cách danh định `t2` trong khi mặt cung co xoay dừng ở bán kính hiệu dụng `tAvg < t2`.
 
-**Piping Spec (Quy cách kỹ thuật ống)**:
-Tập quy ước vật liệu, đường kính ngoài (`OD`), chiều dày và họ tiêu chuẩn chế tạo áp dụng cho một tuyến ống (ví dụ `ASME B36.10` cho ống công nghiệp hoặc `ASTM A269 / Hy-Lok` cho tubing), được nhận diện tự động từ `MATLIST` hoặc chỉ định rõ trước khi dựng mô hình AutoCAD 3D.
-_Avoid_: Plant 3D Spec, Spec giả.
+**Piping Spec (Mã quy cách kỹ thuật)**:
+Mã định danh quy cách thiết kế gán cho một tuyến ống hoặc hạng mục vật tư (ví dụ `S3B1`, `S3H3`, `A1AS`), dùng làm khóa tra cứu vào tài liệu PMS ở Tầng 2.
+_Avoid_: Plant 3D Spec, Spec giả, Nhầm với tiêu chuẩn kích thước (`ASME B36.10`).
+
+**PMS (Piping Material Specification / Tài liệu Spec)**:
+Tài liệu quy chuẩn dự án ánh xạ cặp khóa `[Mã Spec + Size + Loại linh kiện]` sang vật liệu chế tạo (`ASTM A312-TP304L`), độ dày/cấp áp lực (`SCH 10S`, `150 LB RF`) và tiêu chuẩn chế tạo hoặc mã hãng (`ASME B16.9`, `ASME B16.5`, `HY-LOK`); PMS không chứa kích thước hình học `mm`.
+_Avoid_: Catalog kích thước, Bảng OD.
+
+**Catalog (Danh mục Kích thước Hình học)**:
+Tập bảng dữ liệu chuẩn hóa theo tiêu chuẩn chế tạo (`ASME B36.19`, `ASME B16.9`, `ASME B16.5`) hoặc catalog nhà sản xuất (`HY-LOK`), dùng để tra kích thước hình học 3D thực tế (`OD`, chiều dày thành ống, tâm-đến-đầu, mặt-đối-mặt, chiều dài thân, lục giác) từ kết quả quy chuẩn hoặc trực tiếp từ bản vẽ.
+_Avoid_: PMS, Tài liệu Spec dự án.
+
+**Catalog Standard (Tiêu chuẩn Danh mục)**:
+Mã định danh tiêu chuẩn chế tạo hoặc hãng sản xuất (`ASME B36.10`, `ASME B16.5`, `ASME B16.10`, `HY-LOK`) dùng để tổ chức và tra cứu bảng kích thước `mm` trong `Catalog`, tách biệt hoàn toàn với `Piping Spec` của dự án.
+_Avoid_: Pipe Spec, Spec giả, Nhầm với `Piping Spec` (`S3B1`, `S3H3`).
+
+**Shape Recipe (Khuôn Hình học Tham số)**:
+Định nghĩa hình thái 3D tham số (dưới dạng bộ dựng tích hợp hoặc công thức khối cơ bản khai báo) nhận quy cách từ `PMS` và kích thước `mm` từ `Catalog` để tạo hình học và các `Port` của một `Component`.
+_Avoid_: Thư viện block tĩnh theo từng Spec, Dữ liệu kích thước `Catalog`.
+
+**Component Block (Khối Cấu kiện Đóng gói)**:
+`BlockTableRecord` chuẩn hóa tại gốc tọa độ địa phương `(0,0,0)` đóng gói hình học thống nhất của một `Component` theo chữ ký quy cách–kích thước, được tái sử dụng qua nhiều `BlockReference` kèm `AttributeReference` và `XData` định danh từng vị trí lắp đặt.
+_Avoid_: `Solid3d` rời rạc trên ModelSpace, Block tọa độ thế giới trùng lặp cho từng thực thể.
 
 **Quick Pre-Scan (Quét Nhanh Thông Số Tuyến)**:
 Bước trích xuất nhẹ thông tin văn bản sẵn có trên tờ isometric ngay khi nạp tệp (số hiệu tuyến, cao độ, số hạng mục `MATLIST`, điểm `Continuation`) để hiển thị xem trước và ước lượng mà chưa cần giải hình học hay chạy OCR toàn phần.
@@ -293,7 +313,7 @@ Van an toàn hoặc van điều áp dạng góc đặt tại đỉnh đổi hư�
 _Avoid_: Single-port straight relief stub, Unconnected discharge elbow.
 
 **Branch Boss / Weld Connector (Đầu Nối Hàn Rẽ Nhánh)**:
-Phụ kiện tách nhánh gắn trực tiếp lên thân ống chính tại khe hở rẽ nhánh (như `WELD CONNECTOR`, `WELDOLET`, `SOCKOLET` kèm cỡ `AxB NS`), có cổng nối thân (`HOST`) bám vào vỏ ống chính và cổng nhánh (`BRANCH`) đặt đúng bề mặt ngoài khớp tiếp tuyến với ống nhánh thay vì đồng tâm ống chính hay buộc phải phụ thuộc vào ô callout.
+Phụ kiện tách nhánh gắn trực tiếp lên thân ống chính tại khe hở rẽ nhánh (như `WELD CONNECTOR`, `WELDOLET`, `SOCKOLET` kèm cỡ `AxB NS`), có cổng nối thân (`HOST`) gắn lên thân ống chính và cổng nhánh (`BRANCH`) nối khớp với gốc đoạn ống nhánh, trong khi thân khối 3D của boss được dựng bám từ bề mặt ngoài ống chính (`RUNOD/2`, lún nhẹ chống hở khe cong) thay vì biến cả khối trụ đặc tại tim.
 _Avoid_: Dropped disconnected small-bore branch, Centerline branch floating gap.
 
 **Eccentric Reducer Offset / Flat Side (Dịch Tim Côn Thu Lệch Tâm)**:
@@ -311,4 +331,17 @@ _Avoid_: Header collapse on noisy sub-dimension, Anchor-bypassed tee clustering.
 **Branch DN Consensus (Đồng Thuận Cỡ Danh Định Nhánh Đa Nguồn)**:
 Cơ chế xác định cỡ danh định (`DN`) cho vùng ống cùng cỡ trên một nhánh rẽ bằng cách đối chiếu đồng thời ba neo vật lý: cỡ nhánh tại gốc tách (`Weld Connector` / `Olet`), cỡ kết nối thiết bị đầu cuối (`Instrument` / `Valve` / `End Fitting`), và mục cắt ống (`Cut Piece List`), dừng tại ranh giới phụ kiện đổi cỡ (`Reducer` hoặc van 2 cỡ `Dn2 != Dn`) để chống gán nhầm nhãn cỡ lân cận khi OCR đọc thiếu ký tự.
 _Avoid_: Nearest-text-only DN assignment, Overwriting multi-size reducer/valve transitions.
+
+**Pipe Support Classification (Phân Loại Gối Đỡ Ống Đẳng Cự)**:
+Nhóm hạng mục giá đỡ, gối trượt, lò xo hoặc thanh treo đường ống (`Support` / thẻ `PS-xxx` khi không thuộc cụm van an toàn `PSV` trong BOM/ngữ cảnh). Trong quy trình bóc tách bản vẽ đẳng cự hiện tại, gối đỡ được phân loại và giữ ở dữ liệu kiểm kê vật tư thay vì bị nhận nhầm thành van an toàn hoặc dựng thành kết cấu thép 3D lên mô hình đường ống áp lực.
+_Avoid_: Misclassifying `PS-` pipe supports as relief valves (`PSV`), Generating structural steel solids on piping spools.
+
+**Library Layer (Tầng Thư Viện Quy Chuẩn)**:
+Mức độ phạm vi và thứ tự ưu tiên nạp của dữ liệu `Catalog`, `PMS` và `Shape Recipe` theo bốn lớp từ chung đến riêng: mặc định đi kèm phần mềm (`Default`), dùng chung toàn công ty (`Company`), trạm làm việc cá nhân (`Workstation`), và thư mục cạnh bản vẽ dự án (`Project`). Dữ liệu ở tầng hẹp hơn trộn và ghi đè ở cấp từng khóa chi tiết mà không làm mất phần còn lại.
+_Avoid_: Sửa trực tiếp file trong gói cài đặt, Ghi đè toàn bộ file làm mất quy chuẩn mặc định.
+
+**Source Document (Tài Liệu Nguồn Kỹ Thuật)**:
+Tệp tài liệu kỹ thuật gốc do kỹ sư đưa vào hệ thống (như `PDF`, `Excel`, `CSV`, `Markdown` tiêu chuẩn hãng hoặc đặc tả vật tư dự án `PMS`), được bóc tách và xem trước thành dữ liệu `Catalog` hoặc `PMS` chuẩn hóa (`mm`, `DN`) kèm dấu vết nguồn gốc và cờ kiểm chứng `verified` trước khi lưu vào một `Library Layer`.
+_Avoid_: Nạp thô không kiểm soát vào kho dùng chung, Nhầm tệp tài liệu gốc với `Catalog`/`PMS` đã chuẩn hóa.
+
 

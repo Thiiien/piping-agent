@@ -148,7 +148,10 @@ namespace PipingAgent.AutoCAD.Commands
             }
 
             var host = new AcadSettingsHost();
-            var vm = new SettingsViewModel(host);
+            var vm = new SettingsViewModel(host)
+            {
+                OpenLibraryHandler = () => PanelHost.ShowLibraryTab(),
+            };
             var win = new SettingsWindow(vm);
             var ok = false;
             try

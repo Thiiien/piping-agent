@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "id": "steam_trap",
+  "title": "Bẫy hơi nhiệt động / phao (Steam Trap)",
+  "kind": "component",
+  "params": [
+    { "name": "BODY_OD", "from": "dim:BODY_OD", "default": 80 }
+  ],
+  "primitives": [
+    { "shape": "cylinder", "op": "unite", "axis": "x", "diameter": "od * 1.3", "length": "length", "center": [0, 0, 0] },
+    { "shape": "cylinder", "op": "unite", "axis": "z", "diameter": "BODY_OD", "length": "BODY_OD * 1.3", "center": [0, 0, "-BODY_OD * 0.45"] }
+  ],
+  "ports": [
+    { "name": "A", "at": ["-length / 2", 0, 0], "direction": "-x", "kind": "end" },
+    { "name": "B", "at": ["length / 2", 0, 0], "direction": "+x", "kind": "end" }
+  ]
+}

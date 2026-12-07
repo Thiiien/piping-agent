@@ -770,5 +770,97 @@ namespace Agent.Tests
             Assert.Contains("operations", result.Error);
             Assert.Contains("drawing_get_selection", result.Hint);
         }
+
+        [Fact]
+        public void ProposeMutation_WithPmsSpec_ResolvesRatingAndStandard_AndUnknownSpecWarnsWithoutBlocking()
+        {
+            var baseDir = System.AppContext.BaseDirectory;
+            var catalog = PipingAgent.Hosting.CatalogFiles.LoadDirectory(System.IO.Path.Combine(baseDir, "catalog"));
+            var pms = PipingAgent.Hosting.PmsFiles.LoadDirectory(System.IO.Path.Combine(baseDir, "pms"));
+            var shapes = PipingAgent.Hosting.ShapeFiles.LoadDirectory(System.IO.Path.Combine(baseDir, "shapes"));
+            var profile = PipingAgent.Hosting.ProfileFiles.Load(System.IO.Path.Combine(baseDir, "profiles", "plant-default.json")).Profile;
+
+            var registry = ActionTools.Register(new ToolRegistry());
+            var context = new ToolContext
+            {
+                AllowAction = true,
+                Catalog = catalog,
+                Pms = pms,
+                Shapes = shapes,
+                Profile = profile,
+            };
+
+            var inputKnown = JsonDocument.Parse(@"{
+                ""summary"": ""Đặt mặt bích spec A071"",
+                ""rationale"": ""Theo tuyến spec A071 300#"",
+                ""auto_apply"": false,
+                ""operations"": [
+                    { ""kind"": ""add_flange"", ""dn"": 100, ""spec"": ""A071"", ""x"": 0, ""y"": 0, ""z"": 0, ""mode"": ""3D"" }
+                ]
+            }").RootElement;
+
+            var resKnown = registry.Invoke("cad_propose_mutation", inputKnown, context);
+            Assert.True(resKnown.Ok, resKnown.Error);
+            var propKnown = context.Proposals.Values.Single(p => p.Summary.Contains("A071"));
+            var opKnown = Assert.Single(propKnown.Operations);
+            Assert.Equal("ASME-B16.5", opKnown.Standard);
+            Assert.Equal("300#", opKnown.Rating);
+
+            var inputUnknown = JsonDocument.Parse(@"{
+                ""summary"": ""Đặt mặt bích spec lạ"",
+                ""rationale"": ""Kiểm tra cảnh báo không chặn"",
+                ""auto_apply"": true,
+                ""operations"": [
+                    { ""kind"": ""add_flange"", ""dn"": 100, ""spec"": ""SPEC_UNKNOWN_XYZ"", ""x"": 500, ""y"": 0, ""z"": 0, ""mode"": ""3D"" }
+                ]
+            }").RootElement;
+
+            var resUnknown = registry.Invoke("cad_propose_mutation", inputUnknown, context);
+            Assert.True(resUnknown.Ok, resUnknown.Error);
+            var jsonUnknown = JsonDocument.Parse(resUnknown.ToModelText());
+            Assert.Equal("applied", jsonUnknown.RootElement.GetProperty("status").GetString());
+            Assert.True(jsonUnknown.RootElement.TryGetProperty("warnings", out var warningsProp));
+            Assert.Contains("SPEC_UNKNOWN_XYZ", warningsProp.ToString());
+        }
+
+        [Fact]
+        public void ProposeMutation_UpdateComponent_WithOverrideDims_PassesStrictSchemaAndParsesOperation()
+        {
+            var registry = ActionTools.Register(new ToolRegistry());
+            var context = new ToolContext { AllowAction = true };
+
+            var input = JsonDocument.Parse(@"{
+                ""summary"": ""Đổi spec và chiều dài mặt bích"",
+                ""rationale"": ""Nâng cấp áp lực từ 150# lên 300#"",
+                ""auto_apply"": false,
+                ""operations"": [
+                    {
+                        ""kind"": ""update_component"",
+                        ""handle"": ""1A2B"",
+                        ""spec"": ""A071"",
+                        ""rating"": ""300#"",
+                        ""dn"": 100,
+                        ""auto_adjust_adjacent_pipes"": true,
+                        ""override_dims"": [
+                            { ""key"": ""D"", ""value"": 260.0 },
+                            { ""key"": ""T"", ""value"": 32.0 }
+                        ]
+                    }
+                ]
+            }").RootElement;
+
+            var result = registry.Invoke("cad_propose_mutation", input, context);
+            Assert.True(result.Ok, result.Error);
+            var prop = Assert.Single(context.Proposals.Values);
+            var op = Assert.Single(prop.Operations);
+            Assert.Equal(MutationOpKind.UpdateComponent, op.Kind);
+            Assert.Equal("1A2B", op.Handle);
+            Assert.Equal("A071", op.Spec);
+            Assert.Equal("300#", op.Rating);
+            Assert.True(op.AutoAdjustAdjacentPipes);
+            Assert.NotNull(op.OverrideDims);
+            Assert.Equal(260.0, op.OverrideDims!["D"]);
+            Assert.Equal(32.0, op.OverrideDims!["T"]);
+        }
     }
 }

@@ -1,0 +1,142 @@
+{
+  "schemaVersion": "1.0",
+  "title": "Standard & Process Piping Material Classes",
+  "note": "Tổng hợp bảng quy cách vật tư theo các spec đường ống tiêu chuẩn và isometric mẫu.",
+  "classes": [
+    {
+      "spec": "J041",
+      "description": "JIS 10K Carbon Steel (STPG370)",
+      "baseMaterial": "STPG370",
+      "defaultRating": "JIS10K",
+      "branchTable": "T1",
+      "items": [
+        { "component": "pipe", "minDn": 15, "maxDn": 350, "material": "STPG370", "endConnection": "BE", "schedule": "SCH40", "isDefault": true },
+        { "component": "pipe", "minDn": 400, "maxDn": 600, "material": "STPY400", "endConnection": "BE", "schedule": "7.90MM", "isDefault": true },
+        { "component": "elbow,tee", "minDn": 15, "maxDn": 40, "material": "SF490A", "endConnection": "SW", "schedule": "SCH80", "shapeHint": "socket_weld", "isDefault": true },
+        { "component": "elbow,tee", "minDn": 50, "maxDn": 600, "material": "PT370", "endConnection": "BW", "schedule": "SCH40", "shapeHint": "butt_weld", "isDefault": true },
+        { "component": "reducer", "minDn": 15, "maxDn": 600, "material": "PT370", "endConnection": "BW", "schedule": "SCH40", "isDefault": true },
+        { "component": "flange", "minDn": 15, "maxDn": 600, "material": "SS400", "rating": "JIS10K", "endConnection": "RF", "shapeHint": "so", "isDefault": true },
+        { "component": "flange", "minDn": 15, "maxDn": 600, "material": "SS400", "rating": "JPI150#", "endConnection": "RF", "shapeHint": "so" },
+        { "component": "flange_blind", "minDn": 15, "maxDn": 600, "material": "SS400", "rating": "JIS10K", "endConnection": "RF", "shapeHint": "blind", "isDefault": true },
+        { "component": "spectacle_blind", "minDn": 15, "maxDn": 300, "material": "SS400", "rating": "JIS10K", "endConnection": "RF", "shapeHint": "8-fig", "isDefault": true },
+        { "component": "spectacle_blind", "minDn": 350, "maxDn": 600, "material": "SS400", "rating": "JIS10K", "endConnection": "RF", "shapeHint": "blk_spc", "isDefault": true },
+        { "component": "valve_gate", "minDn": 15, "maxDn": 40, "material": "SF490A/13Cr", "rating": "JIS10K", "endConnection": "RF", "shapeHint": "flanged", "isDefault": true },
+        { "component": "valve_gate", "minDn": 15, "maxDn": 40, "material": "SF490A/13Cr", "rating": "800#", "endConnection": "PT", "shapeHint": "threaded" },
+        { "component": "valve_gate", "minDn": 15, "maxDn": 40, "material": "SF490A/13Cr", "rating": "800#", "endConnection": "SW", "shapeHint": "socket_weld" },
+        { "component": "valve_gate", "minDn": 50, "maxDn": 350, "material": "SCPH2/13Cr", "rating": "JIS10K", "endConnection": "RF", "shapeHint": "flanged", "operator": "handwheel", "isDefault": true },
+        { "component": "valve_gate", "minDn": 400, "maxDn": 600, "material": "SCPH2/13Cr", "rating": "JIS10K", "endConnection": "RF", "shapeHint": "flanged", "operator": "gear", "isDefault": true },
+        { "component": "valve_globe", "minDn": 15, "maxDn": 350, "material": "SCPH2/13Cr", "rating": "JIS10K", "endConnection": "RF", "shapeHint": "flanged", "isDefault": true },
+        { "component": "valve_globe", "minDn": 15, "maxDn": 40, "material": "SF490A/13Cr", "rating": "800#", "endConnection": "PT", "shapeHint": "threaded" },
+        { "component": "valve_check", "minDn": 15, "maxDn": 40, "material": "SF490A/13Cr", "rating": "JIS10K", "endConnection": "RF", "shapeHint": "flanged", "isDefault": true },
+        { "component": "valve_check", "minDn": 50, "maxDn": 600, "material": "SCPH2/13Cr", "rating": "JIS10K", "endConnection": "WAFER", "shapeHint": "wafer", "isDefault": true },
+        { "component": "valve_butterfly", "minDn": 50, "maxDn": 125, "material": "FC200/304+PTFE", "rating": "JIS10K", "endConnection": "WAFER", "shapeHint": "wafer", "operator": "lever", "isDefault": true },
+        { "component": "valve_butterfly", "minDn": 150, "maxDn": 600, "material": "FC200/304+PTFE", "rating": "JIS10K", "endConnection": "WAFER", "shapeHint": "wafer", "operator": "gear", "isDefault": true },
+        { "component": "olet,union,cap,plug,nipple", "minDn": 15, "maxDn": 40, "material": "SF490A", "endConnection": "SW", "schedule": "SCH80", "isDefault": true }
+      ]
+    },
+    {
+      "spec": "J041B",
+      "description": "JIS 10K Carbon Steel (SGP)",
+      "baseMaterial": "SGP",
+      "defaultRating": "JIS10K",
+      "branchTable": "T1",
+      "items": [
+        { "component": "pipe", "minDn": 15, "maxDn": 500, "material": "SGP", "endConnection": "PE", "schedule": "SGP", "isDefault": true },
+        { "component": "flange", "minDn": 15, "maxDn": 500, "material": "SS400", "rating": "JIS10K", "endConnection": "RF", "shapeHint": "so", "isDefault": true },
+        { "component": "elbow,tee,reducer", "minDn": 15, "maxDn": 500, "material": "PT370", "endConnection": "BW", "isDefault": true },
+        { "component": "valve", "minDn": 15, "maxDn": 500, "rating": "JIS10K", "endConnection": "RF", "shapeHint": "flanged", "isDefault": true }
+      ]
+    },
+    {
+      "spec": "A041",
+      "description": "ASME 150# Carbon Steel (A53-B)",
+      "baseMaterial": "A53-B",
+      "defaultRating": "150#",
+      "branchTable": "T1",
+      "items": [
+        { "component": "pipe", "minDn": 15, "maxDn": 600, "material": "A53-B", "endConnection": "BE", "schedule": "STD", "isDefault": true },
+        { "component": "elbow,tee,reducer", "minDn": 15, "maxDn": 40, "endConnection": "SW", "schedule": "80", "shapeHint": "socket_weld", "isDefault": true },
+        { "component": "elbow,tee,reducer", "minDn": 50, "maxDn": 600, "endConnection": "BW", "schedule": "STD", "shapeHint": "butt_weld", "isDefault": true },
+        { "component": "flange", "minDn": 15, "maxDn": 600, "rating": "150#", "endConnection": "RF", "shapeHint": "wn", "isDefault": true },
+        { "component": "flange_blind", "minDn": 15, "maxDn": 600, "rating": "150#", "endConnection": "RF", "shapeHint": "blind", "isDefault": true },
+        { "component": "valve_gate,valve_globe,valve_ball,valve_check", "minDn": 15, "maxDn": 40, "rating": "800#", "endConnection": "SW", "shapeHint": "socket_weld", "isDefault": true },
+        { "component": "valve_gate,valve_globe,valve_ball,valve_check", "minDn": 50, "maxDn": 600, "rating": "150#", "endConnection": "RF", "shapeHint": "flanged", "isDefault": true },
+        { "component": "valve_butterfly", "minDn": 50, "maxDn": 125, "rating": "150#", "endConnection": "WAFER", "shapeHint": "wafer", "operator": "lever", "isDefault": true },
+        { "component": "valve_butterfly", "minDn": 150, "maxDn": 600, "rating": "150#", "endConnection": "WAFER", "shapeHint": "wafer", "operator": "gear", "isDefault": true }
+      ]
+    },
+    {
+      "spec": "A071",
+      "description": "ASME 300# Carbon Steel (A53-B)",
+      "baseMaterial": "A53-B",
+      "defaultRating": "300#",
+      "branchTable": "T4",
+      "items": [
+        { "component": "pipe", "minDn": 15, "maxDn": 600, "material": "A53-B", "endConnection": "BE", "schedule": "80", "isDefault": true },
+        { "component": "elbow,tee,reducer", "minDn": 15, "maxDn": 600, "endConnection": "BW", "schedule": "80", "shapeHint": "butt_weld", "isDefault": true },
+        { "component": "flange", "minDn": 15, "maxDn": 600, "rating": "300#", "endConnection": "RF", "shapeHint": "wn", "isDefault": true },
+        { "component": "flange_blind", "minDn": 15, "maxDn": 600, "rating": "300#", "endConnection": "RF", "shapeHint": "blind", "isDefault": true },
+        { "component": "valve_gate,valve_globe,valve_ball,valve_check", "minDn": 15, "maxDn": 40, "rating": "800#", "endConnection": "BW", "shapeHint": "socket_weld", "isDefault": true },
+        { "component": "valve_gate,valve_globe,valve_ball,valve_check", "minDn": 50, "maxDn": 600, "rating": "300#", "endConnection": "RF", "shapeHint": "flanged", "isDefault": true }
+      ]
+    },
+    {
+      "spec": "A045",
+      "description": "ASME 150# Stainless Steel (A312-TP304)",
+      "baseMaterial": "A312-TP304",
+      "defaultRating": "150#",
+      "branchTable": "T2",
+      "items": [
+        { "component": "pipe", "minDn": 15, "maxDn": 600, "material": "A312-TP304", "endConnection": "BE", "schedule": "10S", "isDefault": true },
+        { "component": "elbow,tee,reducer", "minDn": 15, "maxDn": 600, "material": "A403-WP304", "endConnection": "BW", "schedule": "10S", "shapeHint": "butt_weld", "isDefault": true },
+        { "component": "flange", "minDn": 15, "maxDn": 600, "material": "A182-F304", "rating": "150#", "endConnection": "RF", "shapeHint": "so", "isDefault": true },
+        { "component": "flange_blind", "minDn": 15, "maxDn": 600, "material": "A182-F304", "rating": "150#", "endConnection": "RF", "shapeHint": "blind", "isDefault": true },
+        { "component": "valve_gate,valve_globe,valve_ball,valve_check", "minDn": 15, "maxDn": 600, "rating": "150#", "endConnection": "RF", "shapeHint": "flanged", "isDefault": true },
+        { "component": "valve_butterfly", "minDn": 50, "maxDn": 125, "rating": "150#", "endConnection": "WAFER", "shapeHint": "wafer", "operator": "lever", "isDefault": true },
+        { "component": "valve_butterfly", "minDn": 150, "maxDn": 600, "rating": "150#", "endConnection": "WAFER", "shapeHint": "wafer", "operator": "gear", "isDefault": true }
+      ]
+    },
+    {
+      "spec": "A075",
+      "description": "ASME 300# Stainless Steel (A312-TP304)",
+      "baseMaterial": "A312-TP304",
+      "defaultRating": "300#",
+      "branchTable": "T4",
+      "items": [
+        { "component": "pipe", "minDn": 15, "maxDn": 600, "material": "A312-TP304", "endConnection": "BE", "schedule": "10S", "isDefault": true },
+        { "component": "elbow,tee,reducer", "minDn": 15, "maxDn": 600, "material": "A403-WP304", "endConnection": "BW", "schedule": "10S", "shapeHint": "butt_weld", "isDefault": true },
+        { "component": "flange", "minDn": 15, "maxDn": 600, "material": "A182-F304", "rating": "300#", "endConnection": "RF", "shapeHint": "so", "isDefault": true },
+        { "component": "flange_blind", "minDn": 15, "maxDn": 600, "material": "A182-F304", "rating": "300#", "endConnection": "RF", "shapeHint": "blind", "isDefault": true },
+        { "component": "valve_gate,valve_globe,valve_ball,valve_check", "minDn": 15, "maxDn": 40, "rating": "800#", "endConnection": "BW", "shapeHint": "socket_weld", "isDefault": true },
+        { "component": "valve_gate,valve_globe,valve_ball,valve_check", "minDn": 50, "maxDn": 600, "rating": "300#", "endConnection": "RF", "shapeHint": "flanged", "isDefault": true }
+      ]
+    },
+    {
+      "spec": "S3B1",
+      "description": "Stainless Steel 150# Utility / Gas",
+      "baseMaterial": "A312-TP304L",
+      "defaultRating": "150#",
+      "branchTable": "T2",
+      "items": [
+        { "component": "pipe", "minDn": 15, "maxDn": 600, "material": "A312-TP304L", "endConnection": "BE", "schedule": "10S", "isDefault": true },
+        { "component": "elbow,tee,reducer", "minDn": 15, "maxDn": 600, "endConnection": "BW", "schedule": "10S", "shapeHint": "butt_weld", "isDefault": true },
+        { "component": "flange", "minDn": 15, "maxDn": 600, "rating": "150#", "endConnection": "RF", "shapeHint": "wn", "isDefault": true },
+        { "component": "flange_blind", "minDn": 15, "maxDn": 600, "rating": "150#", "endConnection": "RF", "shapeHint": "blind", "isDefault": true },
+        { "component": "valve_gate,valve_globe,valve_ball,valve_check", "minDn": 15, "maxDn": 40, "rating": "800#", "endConnection": "SW", "shapeHint": "socket_weld", "isDefault": true },
+        { "component": "valve_gate,valve_globe,valve_ball,valve_check", "minDn": 50, "maxDn": 600, "rating": "150#", "endConnection": "RF", "shapeHint": "flanged", "isDefault": true }
+      ]
+    },
+    {
+      "spec": "S3H3",
+      "description": "Instrumentation Tubing Compression (ASTM A269 / Hy-Lok)",
+      "baseMaterial": "A269",
+      "defaultRating": "3000#",
+      "items": [
+        { "component": "pipe", "minDn": 6, "maxDn": 25, "material": "A269", "endConnection": "COMPRESSION", "schedule": "TUBE", "isDefault": true },
+        { "component": "valve,valve_ball,tube_ball_valve", "minDn": 6, "maxDn": 25, "endConnection": "COMPRESSION", "shapeHint": "compression", "isDefault": true },
+        { "component": "union,bulkhead_union,tube_plug,plug", "minDn": 6, "maxDn": 25, "endConnection": "COMPRESSION", "shapeHint": "compression", "isDefault": true },
+        { "component": "elbow,tee,reducer", "minDn": 6, "maxDn": 25, "endConnection": "COMPRESSION", "shapeHint": "compression", "isDefault": true }
+      ]
+    }
+  ]
+}

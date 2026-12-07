@@ -6,7 +6,9 @@ using System.Text.RegularExpressions;
 using PipingAgent.Core.Catalog;
 using PipingAgent.Core.Geometry;
 using PipingAgent.Core.Ir;
+using PipingAgent.Core.Pms;
 using PipingAgent.Core.Profile;
+using PipingAgent.Core.Shapes;
 using PipingAgent.Core.Source;
 
 namespace PipingAgent.Tools
@@ -24,6 +26,10 @@ namespace PipingAgent.Tools
         public PipingModel? Model { get; set; }
 
         public PipeCatalog? Catalog { get; set; }
+
+        public PmsLibrary? Pms { get; set; }
+
+        public ShapeLibrary? Shapes { get; set; }
 
         public ConventionProfile? Profile { get; set; }
 

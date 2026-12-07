@@ -58,12 +58,20 @@ New-Item -ItemType Directory -Path (Join-Path $dist "Contents\net8") -Force | Ou
 Copy-Item (Join-Path $net48 "*.dll") (Join-Path $dist "Contents\net48")
 Copy-Item (Join-Path $net8 "*.dll") (Join-Path $dist "Contents\net8")
 Copy-Item (Join-Path $net8 "*.deps.json") (Join-Path $dist "Contents\net8") -ErrorAction SilentlyContinue
-# Hồ sơ quy ước, danh mục và công cụ OCR đi kèm, plug-in tìm cạnh tệp DLL.
-foreach ($sub in @("profiles", "catalog", "equipment", "tools", "agenthost")) {
+# Hồ sơ quy ước, danh mục, PMS, khuôn hình, lược đồ và công cụ OCR đi kèm, plug-in tìm cạnh tệp DLL.
+foreach ($sub in @("profiles", "catalog", "pms", "shapes", "equipment", "tools", "agenthost")) {
     foreach ($target in @("net48", "net8")) {
         $src = Join-Path (Get-Variable $target -ValueOnly) $sub
         if (Test-Path $src) { Copy-Item $src (Join-Path $dist "Contents\$target\$sub") -Recurse }
     }
+}
+$schemasSrc = Join-Path $repo "schemas"
+if (Test-Path $schemasSrc) {
+    Copy-Item $schemasSrc (Join-Path $dist "Contents\schemas") -Recurse
+}
+$guideSrc = Join-Path $repo "docs\HUONG_DAN_CATALOG_VA_SPEC.md"
+if (Test-Path $guideSrc) {
+    Copy-Item $guideSrc (Join-Path $dist "Contents\HUONG_DAN_CATALOG_VA_SPEC.md")
 }
 
 $manifest = Get-Content (Join-Path $plugin "Bundle\PackageContents.xml") -Raw -Encoding UTF8
@@ -89,6 +97,12 @@ if ($Zip) {
     Copy-Item $dist (Join-Path $stage $bundleName) -Recurse
     Copy-Item (Join-Path $repo "data\profiles") (Join-Path $stage "profiles") -Recurse
     Copy-Item (Join-Path $PSScriptRoot "HUONG_DAN_CAI.md") (Join-Path $stage "HUONG_DAN_CAI.md")
+    if (Test-Path (Join-Path $repo "docs\HUONG_DAN_CATALOG_VA_SPEC.md")) {
+        Copy-Item (Join-Path $repo "docs\HUONG_DAN_CATALOG_VA_SPEC.md") (Join-Path $stage "HUONG_DAN_CATALOG_VA_SPEC.md")
+    }
+    if (Test-Path (Join-Path $repo "schemas")) {
+        Copy-Item (Join-Path $repo "schemas") (Join-Path $stage "schemas") -Recurse
+    }
     if (Test-Path $zipPath) { Remove-Item $zipPath }
     Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath
     Remove-Item $stage -Recurse -Force

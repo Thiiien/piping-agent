@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "1.0",
+  "title": "Shared Material/Rating to Catalog Standard Mapping & Branch Tables",
+  "note": "Bảng quy đổi dùng chung giữa vật liệu/cấp áp lực và Catalog Standard, trích từ M15X_N2CDA-PI-1001 Mục 3 & Mục 8.",
+  "materialStandards": [
+    { "material": "SGP", "componentCategory": "pipe", "catalogStandard": "JIS-G3452" },
+    { "material": "STPG370", "componentCategory": "pipe", "catalogStandard": "ASME-B36.10" },
+    { "material": "STPY400", "componentCategory": "pipe", "catalogStandard": "ASME-B36.10" },
+    { "material": "A53-B", "componentCategory": "pipe", "catalogStandard": "ASME-B36.10" },
+    { "material": "A312-TP304", "componentCategory": "pipe", "catalogStandard": "ASME-B36.10" },
+    { "material": "A312-TP304L", "componentCategory": "pipe", "catalogStandard": "ASME-B36.10" },
+    { "material": "A269", "componentCategory": "pipe", "catalogStandard": "ASTM-TUBING" },
+    { "material": "TP316L-TUBE", "componentCategory": "pipe", "catalogStandard": "ASTM-TUBING" },
+
+    { "rating": "JIS10K", "componentCategory": "flange", "catalogStandard": "JIS-B2220" },
+    { "rating": "150#", "componentCategory": "flange", "catalogStandard": "ASME-B16.5" },
+    { "rating": "300#", "componentCategory": "flange", "catalogStandard": "ASME-B16.5" },
+    { "rating": "JPI150#", "componentCategory": "flange", "catalogStandard": "ASME-B16.5" },
+
+    { "endConnection": "BW", "componentCategory": "fitting", "catalogStandard": "ASME-B16.9" },
+    { "endConnection": "SW", "componentCategory": "fitting", "catalogStandard": "ASME-B16.9" },
+    { "endConnection": "COMPRESSION", "componentCategory": "fitting", "catalogStandard": "HYLOK-SPEC" },
+
+    { "rating": "JIS10K", "componentCategory": "valve", "catalogStandard": "ASME-B16.10" },
+    { "rating": "150#", "componentCategory": "valve", "catalogStandard": "ASME-B16.10" },
+    { "rating": "300#", "componentCategory": "valve", "catalogStandard": "ASME-B16.10" },
+    { "rating": "800#", "componentCategory": "valve", "catalogStandard": "ASME-B16.10" },
+    { "endConnection": "COMPRESSION", "componentCategory": "valve", "catalogStandard": "HYLOK-SPEC" }
+  ],
+  "branchTables": {
+    "T1": {
+      "name": "T1 (JIS 10K / ASME 150# Carbon Steel)",
+      "entries": [
+        { "runMinDn": 15, "runMaxDn": 40, "branchMinDn": 15, "branchMaxDn": 40, "component": "tee", "shapeHint": "socket_weld", "endConnection": "SW" },
+        { "runMinDn": 50, "runMaxDn": 600, "branchMinDn": 15, "branchMaxDn": 40, "component": "olet", "shapeHint": "boss", "endConnection": "SW" },
+        { "runMinDn": 50, "runMaxDn": 600, "branchMinDn": 50, "branchMaxDn": 600, "component": "tee", "shapeHint": "butt_weld", "endConnection": "BW" }
+      ]
+    },
+    "T2": {
+      "name": "T2 (Stainless Steel 150#)",
+      "entries": [
+        { "runMinDn": 15, "runMaxDn": 40, "branchMinDn": 15, "branchMaxDn": 40, "component": "tee", "shapeHint": "butt_weld", "endConnection": "BW" },
+        { "runMinDn": 50, "runMaxDn": 600, "branchMinDn": 15, "branchMaxDn": 40, "component": "olet", "shapeHint": "boss", "endConnection": "BW" },
+        { "runMinDn": 50, "runMaxDn": 600, "branchMinDn": 50, "branchMaxDn": 600, "component": "tee", "shapeHint": "butt_weld", "endConnection": "BW" }
+      ]
+    },
+    "T4": {
+      "name": "T4 (ASME 300#)",
+      "entries": [
+        { "runMinDn": 15, "runMaxDn": 40, "branchMinDn": 15, "branchMaxDn": 40, "component": "tee", "shapeHint": "butt_weld", "endConnection": "BW" },
+        { "runMinDn": 50, "runMaxDn": 750, "branchMinDn": 15, "branchMaxDn": 40, "component": "olet", "shapeHint": "boss", "endConnection": "BW" },
+        { "runMinDn": 50, "runMaxDn": 750, "branchMinDn": 50, "branchMaxDn": 750, "component": "tee", "shapeHint": "butt_weld", "endConnection": "BW" }
+      ]
+    }
+  },
+  "classes": []
+}

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "1.0",
+  "id": "sight_glass",
+  "title": "Kính quan sát đường ống (Inline Sight Glass)",
+  "kind": "component",
+  "params": [
+    { "name": "D", "from": "dim:D", "default": 180 },
+    { "name": "T", "from": "dim:T", "default": 20 }
+  ],
+  "primitives": [
+    { "shape": "cylinder", "op": "unite", "axis": "x", "diameter": "od * 1.35", "length": "length - 2 * T", "center": [0, 0, 0] },
+    { "shape": "cylinder", "op": "unite", "axis": "x", "diameter": "D", "length": "T", "center": ["-(length - T) / 2", 0, 0] },
+    { "shape": "cylinder", "op": "unite", "axis": "x", "diameter": "D", "length": "T", "center": ["(length - T) / 2", 0, 0] },
+    { "shape": "cylinder", "op": "unite", "axis": "z", "diameter": "od * 0.9", "length": "od * 1.5", "center": [0, 0, 0] }
+  ],
+  "ports": [
+    { "name": "A", "at": ["-length / 2", 0, 0], "direction": "-x", "kind": "end" },
+    { "name": "B", "at": ["length / 2", 0, 0], "direction": "+x", "kind": "end" }
+  ]
+}

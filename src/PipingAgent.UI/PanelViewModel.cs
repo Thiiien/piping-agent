@@ -263,6 +263,20 @@ namespace PipingAgent.UI
         private string _tagPatternText = string.Empty;
         private string _tagPatternResult = string.Empty;
         private string _editorProfileId = "ho-so-moi";
+        private ILibraryHost? _libraryHost;
+        private string _selectedLibraryScope = "workstation";
+        private string _selectedLibraryKind = "auto";
+        private string _importPageRange = string.Empty;
+        private bool _hasImportPreview;
+        private string _importSourcePath = string.Empty;
+        private string _importPreviewKind = "catalog";
+        private string _importPreviewFileName = string.Empty;
+        private string _importPreviewSummary = string.Empty;
+        private string _importPreviewWarnings = string.Empty;
+        private string _importPreviewJson = string.Empty;
+        private bool _importPreviewVerified;
+        private string _libraryStatus = "Bấm 'Nạp lại' để xem các tệp Catalog, Spec (PMS) và Shape đang nạp.";
+        private LibraryEntryDto? _selectedLibraryEntry;
 
         public PanelViewModel(IHostActions? host)
         {
@@ -765,6 +779,179 @@ namespace PipingAgent.UI
 
             if (!box.HasValue && issue.Position.HasValue) box = Box2.Around(issue.Position.Value.Plan, 1000);
             return box;
+        }
+
+        // --- Thư viện Catalog / PMS / Shape (ADR-0056) ---
+
+        public ILibraryHost? LibraryHost
+        {
+            get => _libraryHost;
+            set { _libraryHost = value; RefreshLibraries(); }
+        }
+
+        public ObservableCollection<LibraryEntryDto> LibraryEntries { get; } = new ObservableCollection<LibraryEntryDto>();
+
+        public IReadOnlyList<LibraryScopeOption> LibraryScopeOptions { get; } = new[]
+        {
+            new LibraryScopeOption { Code = "workstation", DisplayName = UiText.T("Cá nhân (%LOCALAPPDATA%)", "Workstation (%LOCALAPPDATA%)") },
+            new LibraryScopeOption { Code = "company", DisplayName = UiText.T("Công ty (%PROGRAMDATA%)", "Company (%PROGRAMDATA%)") },
+            new LibraryScopeOption { Code = "project", DisplayName = UiText.T("Riêng dự án (cạnh .dwg)", "Project (next to .dwg)") },
+        };
+
+        public IReadOnlyList<LibraryKindOption> LibraryKindOptions { get; } = new[]
+        {
+            new LibraryKindOption { Code = "auto", DisplayName = UiText.T("Tự nhận diện", "Auto-detect") },
+            new LibraryKindOption { Code = "catalog", DisplayName = "Catalog (mm)" },
+            new LibraryKindOption { Code = "pms", DisplayName = "Spec (PMS)" },
+            new LibraryKindOption { Code = "shape", DisplayName = "Shape Recipe" },
+        };
+
+        public string SelectedLibraryScope { get => _selectedLibraryScope; set => Set(ref _selectedLibraryScope, string.IsNullOrWhiteSpace(value) ? "workstation" : value); }
+
+        public string SelectedLibraryKind { get => _selectedLibraryKind; set => Set(ref _selectedLibraryKind, string.IsNullOrWhiteSpace(value) ? "auto" : value); }
+
+        public string ImportPageRange { get => _importPageRange; set => Set(ref _importPageRange, value ?? string.Empty); }
+
+        public bool HasImportPreview { get => _hasImportPreview; set => Set(ref _hasImportPreview, value); }
+
+        public string ImportSourcePath { get => _importSourcePath; set => Set(ref _importSourcePath, value ?? string.Empty); }
+
+        public string ImportPreviewKind { get => _importPreviewKind; set => Set(ref _importPreviewKind, value ?? "catalog"); }
+
+        public string ImportPreviewFileName { get => _importPreviewFileName; set => Set(ref _importPreviewFileName, value ?? string.Empty); }
+
+        public string ImportPreviewSummary { get => _importPreviewSummary; set => Set(ref _importPreviewSummary, value ?? string.Empty); }
+
+        public string ImportPreviewWarnings { get => _importPreviewWarnings; set => Set(ref _importPreviewWarnings, value ?? string.Empty); }
+
+        public string ImportPreviewJson { get => _importPreviewJson; set => Set(ref _importPreviewJson, value ?? string.Empty); }
+
+        public string LibraryStatus { get => _libraryStatus; set => Set(ref _libraryStatus, value ?? string.Empty); }
+
+        public LibraryEntryDto? SelectedLibraryEntry { get => _selectedLibraryEntry; set => Set(ref _selectedLibraryEntry, value); }
+
+        public void RefreshLibraries()
+        {
+            LibraryEntries.Clear();
+            if (LibraryHost == null) return;
+            foreach (var item in LibraryHost.ListLibraryEntries())
+            {
+                LibraryEntries.Add(item);
+            }
+            LibraryStatus = $"Đang nạp {LibraryEntries.Count(e => e.Enabled)}/{LibraryEntries.Count} tệp thư viện (Catalog / PMS / Shape).";
+        }
+
+        public void ReloadLibrariesFromDisk()
+        {
+            if (LibraryHost == null) return;
+            LibraryHost.ReloadLibraries();
+            RefreshLibraries();
+            LibraryStatus = $"Đã nạp nóng lại {LibraryEntries.Count(e => e.Enabled)} tệp từ 4 tầng thư viện.";
+        }
+
+        public void PickAndPrepareImport()
+        {
+            if (LibraryHost == null) return;
+            var path = LibraryHost.PickLibrarySourceFile();
+            if (string.IsNullOrWhiteSpace(path)) return;
+            PrepareImportFile(path!);
+        }
+
+        public void PrepareImportFile(string filePath)
+        {
+            if (LibraryHost == null || string.IsNullOrWhiteSpace(filePath)) return;
+            var kindHint = SelectedLibraryKind == "auto" ? null : SelectedLibraryKind;
+            var preview = LibraryHost.PrepareLibraryImport(filePath, kindHint, string.IsNullOrWhiteSpace(ImportPageRange) ? null : ImportPageRange.Trim());
+            if (!preview.Ok)
+            {
+                HasImportPreview = false;
+                LibraryStatus = preview.Errors.Count > 0 ? string.Join(" ", preview.Errors) : "Không đọc được tệp nguồn.";
+                return;
+            }
+
+            ImportSourcePath = preview.SourcePath;
+            ImportPreviewKind = preview.KindCode;
+            ImportPreviewFileName = preview.SuggestedFileName;
+            ImportPreviewSummary = preview.Summary;
+            ImportPreviewWarnings = preview.Warnings.Count > 0 ? string.Join("\n", preview.Warnings) : string.Empty;
+            ImportPreviewJson = preview.GeneratedJson;
+            _importPreviewVerified = preview.Verified;
+            HasImportPreview = true;
+            LibraryStatus = "Kiểm tra bảng xem trước bên dưới rồi bấm 'Lưu & Nạp nóng'.";
+        }
+
+        public void CommitImport()
+        {
+            if (LibraryHost == null || !HasImportPreview || string.IsNullOrWhiteSpace(ImportPreviewJson)) return;
+            try
+            {
+                var savedPath = LibraryHost.SaveLibraryImport(
+                    SelectedLibraryScope,
+                    ImportPreviewKind,
+                    ImportPreviewFileName,
+                    ImportPreviewJson,
+                    System.IO.Path.GetFileName(ImportSourcePath),
+                    _importPreviewVerified);
+                HasImportPreview = false;
+                RefreshLibraries();
+                LibraryStatus = $"Đã lưu & nạp nóng: {savedPath}";
+            }
+            catch (Exception ex)
+            {
+                LibraryStatus = $"Lỗi lưu thư viện: {ex.Message}";
+            }
+        }
+
+        public void CancelImport()
+        {
+            HasImportPreview = false;
+            ImportPreviewJson = string.Empty;
+            ImportPreviewWarnings = string.Empty;
+            LibraryStatus = "Đã hủy xem trước nạp tài liệu.";
+        }
+
+        public void ToggleEntryEnabled(LibraryEntryDto entry, bool enabled)
+        {
+            if (LibraryHost == null || entry == null) return;
+            LibraryHost.SetLibraryEntryEnabled(entry, enabled);
+            RefreshLibraries();
+            LibraryStatus = enabled ? $"Đã bật '{entry.FileName}' và nạp nóng." : $"Đã tạm tắt '{entry.FileName}'.";
+        }
+
+        public void RemoveSelectedEntry()
+        {
+            if (LibraryHost == null || SelectedLibraryEntry == null) return;
+            var target = SelectedLibraryEntry;
+            if (!target.IsEditable)
+            {
+                LibraryStatus = "Không thể xóa tệp mặc định đi kèm gói cài; hãy bỏ tick để tạm tắt.";
+                return;
+            }
+            if (LibraryHost.RemoveLibraryEntry(target))
+            {
+                RefreshLibraries();
+                LibraryStatus = $"Đã gỡ tệp '{target.FileName}' và nạp lại thư viện.";
+            }
+        }
+
+        public void ExportLibraryTemplate(string format)
+        {
+            if (LibraryHost == null) return;
+            var kind = SelectedLibraryKind == "pms" ? "pms" : "catalog";
+            var ext = format.ToLowerInvariant() == "xlsx" ? "xlsx" : "csv";
+            var defName = $"mau-{kind}.{ext}";
+            var filter = ext == "xlsx" ? "Excel (*.xlsx)|*.xlsx" : "CSV (*.csv)|*.csv";
+            var targetPath = LibraryHost.PickTemplateSavePath(defName, filter);
+            if (string.IsNullOrWhiteSpace(targetPath)) return;
+            LibraryHost.ExportTemplate(kind, ext, targetPath!);
+            LibraryStatus = $"Đã xuất tệp mẫu tại: {targetPath}";
+        }
+
+        public void OpenActiveLibraryFolder()
+        {
+            if (LibraryHost == null) return;
+            var kind = SelectedLibraryKind == "auto" ? "catalog" : SelectedLibraryKind;
+            LibraryHost.OpenLibraryFolder(SelectedLibraryScope, kind);
         }
     }
 }

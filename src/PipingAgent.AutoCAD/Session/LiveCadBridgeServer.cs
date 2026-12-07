@@ -194,6 +194,8 @@ namespace PipingAgent.AutoCAD.Session
                 Summary = session.LastEntities != null ? session.LastEntities.Summarize() : null,
                 Model = session.LastResult?.Model,
                 Catalog = session.GetCatalog(),
+                Pms = session.GetPms(),
+                Shapes = session.GetShapes(),
                 Profile = session.Profile,
                 AllowAction = allowAction,
                 ApplyMutationExecutor = p => session.ApplyMutation(p),
@@ -208,6 +210,7 @@ namespace PipingAgent.AutoCAD.Session
             }
 
             var registry = ReadOnlyTools.Register(new ToolRegistry());
+            LibraryTools.Register(registry);
             ProfileDraftTools.Register(registry);
             ActionTools.Register(registry);
 

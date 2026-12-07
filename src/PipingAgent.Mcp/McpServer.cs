@@ -21,15 +21,17 @@ namespace PipingAgent.Mcp
         private readonly ToolRegistry _registry;
         private readonly ToolContext _localContext;
         private readonly string _pipeName;
+        private readonly string? _drawingPath;
         private readonly bool _allowDraft;
         private readonly bool _allowAction;
 
         public McpServer(string? drawingPath = null, string pipeName = LiveCadClient.DefaultPipeName, bool allowDraft = false, bool allowAction = false)
         {
             _pipeName = pipeName;
+            _drawingPath = drawingPath;
             _allowDraft = allowDraft;
             _allowAction = allowAction;
-            _registry = ReadOnlyTools.Register(new ToolRegistry());
+            _registry = LibraryTools.Register(ReadOnlyTools.Register(new ToolRegistry()));
             if (_allowDraft)
             {
                 ProfileDraftTools.Register(_registry);
@@ -39,12 +41,8 @@ namespace PipingAgent.Mcp
                 ActionTools.Register(_registry);
             }
 
-            _localContext = new ToolContext { AllowAction = _allowAction };
-            var catalogDir = Path.Combine(AppContext.BaseDirectory, "catalog");
-            if (Directory.Exists(catalogDir))
-            {
-                _localContext.Catalog = CatalogFiles.LoadDirectory(catalogDir);
-            }
+            _localContext = new ToolContext { AllowAction = _allowAction, DocumentPath = drawingPath };
+            ReloadLocalLibraries();
 
             if (!string.IsNullOrEmpty(drawingPath) && File.Exists(drawingPath))
             {
@@ -59,6 +57,13 @@ namespace PipingAgent.Mcp
                     Console.Error.WriteLine($"[PipingAgent.Mcp] Cảnh báo: không đọc được tệp {drawingPath}: {ex.Message}");
                 }
             }
+        }
+
+        public void ReloadLocalLibraries()
+        {
+            _localContext.Catalog = LibraryLayers.LoadCatalog(AppContext.BaseDirectory, _drawingPath);
+            _localContext.Pms = LibraryLayers.LoadPms(AppContext.BaseDirectory, _drawingPath);
+            _localContext.Shapes = LibraryLayers.LoadShapes(AppContext.BaseDirectory, _drawingPath);
         }
 
         public async Task<JsonElement?> HandleRequestAsync(string method, JsonElement? parameters)

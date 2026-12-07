@@ -277,4 +277,66 @@ public class IsoPipelineTests
         Assert.True(plan.Elbows.Count >= 10);
         Assert.Equal(2, plan.Components.Count(c => c.Type == "reducer_eccentric"));
     }
+
+    [Fact]
+    public void Pipeline_On250AAnd350ADwg_BuildsStackedBlindFlange_AndDoesNotMisclassifyPipeSupportsAsReliefValves()
+    {
+        var catalog = LoadCatalog();
+        var profile = IsoPipeline.DefaultProfile();
+
+        var dwg250 = IsoTestHelper.FindRepoFile("docs", "dataTemplate", "3E204-1-250A-SUS-Sheet1.DWG");
+        var dwg350 = IsoTestHelper.FindRepoFile("docs", "dataTemplate", "3E204-1-350A-SUS_02-Sheet1.DWG");
+        Assert.NotNull(dwg250);
+        Assert.NotNull(dwg350);
+
+        var res250 = IsoPipeline.Run(dwg250!, catalog, profile, readBomAndCutList: true);
+        Assert.DoesNotContain(res250.Model.Components, c => c.Type == "valve_relief");
+
+        var plan250 = PipingAgent.Core.Build.BuildPlan.FromModel(res250.Model, new PipingAgent.Core.Build.BuildOptions());
+        PipingAgent.Core.Build.BuildPlanExtras.AddExtras(plan250, res250.Model, new PipingAgent.Core.Build.BuildOptions(), null, profile.Tolerances.DefaultSectionSize, catalog, profile.FittingStandard ?? "ASME-B16.5");
+        PipingAgent.Core.Build.BuildPorts.Compute(plan250);
+        PipingAgent.Core.Build.BuildPorts.Connect(plan250);
+
+        var blind250 = Assert.Single(plan250.Components, c => c.Type == "flange_blind" && c.Dn == 25);
+        Assert.DoesNotContain(plan250.Skipped, s => s.Contains(blind250.IrId, StringComparison.Ordinal));
+        Assert.True(blind250.Ports.Single().Connected);
+
+        var res350 = IsoPipeline.Run(dwg350!, catalog, profile, readBomAndCutList: true);
+        Assert.DoesNotContain(res350.Model.Components, c => c.Type == "valve_relief");
+    }
+
+    [Fact]
+    public void Bom_Classify_ProtectsSupportSpringFromValveTags_AndSupportsExtendedKeywords()
+    {
+        static PipingAgent.Core.Source.SourceEntity TextAt(string txt, double x, double y) => new()
+        {
+            Kind = PipingAgent.Core.Source.SourceKind.Text,
+            Text = txt,
+            Center = new PipingAgent.Core.Geometry.Point3(x, y, 0),
+        };
+
+        var texts = new List<PipingAgent.Core.Source.SourceEntity>
+        {
+            TextAt("BILL OF MATERIALS", 820, 760),
+            TextAt("ITEM", 740, 740),
+            TextAt("SIZE", 800, 740),
+            TextAt("DESCRIPTION", 900, 740),
+            TextAt("1", 740, 720), TextAt("14\"", 800, 720), TextAt("STD-411 XV Base Spring", 900, 720),
+            TextAt("2", 740, 700), TextAt("4\"", 800, 700), TextAt("ORIFICE PLATE 150#", 900, 700),
+            TextAt("3", 740, 680), TextAt("4\"", 800, 680), TextAt("FIG.8 SPADE 150#", 900, 680),
+            TextAt("4", 740, 660), TextAt("2\"", 800, 660), TextAt("TAPERED SLEEVE", 900, 660),
+            TextAt("5", 740, 640), TextAt("3/4\"", 800, 640), TextAt("THERMOWELL FLANGED", 900, 640),
+            TextAt("6", 740, 620), TextAt("1\"", 800, 620), TextAt("STEAM TRAP TD42", 900, 620),
+            TextAt("7", 740, 600), TextAt("1/2\"", 800, 600), TextAt("NEEDLE SS316", 900, 600),
+        };
+
+        var rows = IsoBom.ReadRows(texts, 1000.0);
+        Assert.Equal("support", rows.First(r => r.Item == 1).Type);
+        Assert.Equal("spectacle_blind", rows.First(r => r.Item == 2).Type);
+        Assert.Equal("spectacle_blind", rows.First(r => r.Item == 3).Type);
+        Assert.NotEqual("reducer", rows.First(r => r.Item == 4).Type);
+        Assert.Equal("instrument", rows.First(r => r.Item == 5).Type);
+        Assert.Equal("valve", rows.First(r => r.Item == 6).Type);
+        Assert.Equal("valve", rows.First(r => r.Item == 7).Type);
+    }
 }

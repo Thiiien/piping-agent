@@ -76,11 +76,25 @@ namespace PipingAgent.AutoCAD
                 {
                     "tube_ball_valve" => "Van bi vi sinh",
                     "valve_butterfly" => "Van bướm",
-                    "valve" or "valve_ball" or "valve_gate" or "valve_globe" => "Van bi",
+                    "valve_ball" => "Van bi",
+                    "valve_gate" => "Van cổng",
+                    "valve_globe" => "Van cầu",
+                    "valve_check" => "Van một chiều",
+                    "valve_relief" => "Van an toàn",
+                    "valve" => "Van",
                     "reducer" or "reducer_concentric" => "Côn thu đồng tâm",
                     "reducer_eccentric" => "Côn thu lệch tâm",
                     "flange" => "Mặt bích",
-                    "plug" => "Nút bịt",
+                    "flange_blind" => "Mặt bích mù",
+                    "spectacle_blind" => "Bích mù số 8",
+                    "strainer" => "Lọc rác",
+                    "expansion_joint" => "Khớp giãn nở",
+                    "instrument" or "instrument_gauge" => "Thiết bị đo",
+                    "union" => "Rắc-co",
+                    "bulkhead_union" => "Khớp nối vách",
+                    "olet" => "Đầu nối nhánh",
+                    "nipple" => "Kép nối",
+                    "plug" or "tube_plug" or "cap" => "Nắp bịt",
                     "open_end" => "Đầu chờ",
                     _ => c.Type
                 };
@@ -95,7 +109,7 @@ namespace PipingAgent.AutoCAD
                     Type = typeName,
                     Tag = tag,
                     Dn = c.Dn,
-                    Od = c.Od > 0 ? c.Od : (model.Segments.FirstOrDefault(s => s.Id == c.SegmentId)?.Od ?? (c.Dn == 8 ? 6.35 : 12.7)),
+                    Od = c.Od > 0 ? c.Od : (model.Segments.FirstOrDefault(s => s.Id == c.SegmentId)?.Od ?? (c.Dn > 0 ? PipingAgent.Core.Catalog.ComponentDims.PipeOd(c.Dn) : 0.0)),
                     Length = c.Length,
                     Position = $"{c.Position.X:0.#}, {c.Position.Y:0.#}, {c.Position.Z:0.#}",
                     PortsSummary = portsText
@@ -254,7 +268,7 @@ namespace PipingAgent.AutoCAD
                 }
                 else
                 {
-                    var builder = new AcadBuilder(doc.Database, tr, session!.ScaleToMm);
+                    var builder = new AcadBuilder(doc.Database, tr, session!.ScaleToMm, session.GetShapes());
                     var stats = builder.Build(plan, buildOpts);
                     BuildCommand.PresentAs3D(doc.Database, tr, doc.Editor);
                     tr.Commit();
@@ -386,8 +400,8 @@ namespace PipingAgent.AutoCAD
                                 {
                                     var buildOpts = new BuildOptions { ShowPortMarkers = config.ShowPortMarkers };
                                     var plan = BuildPlan.FromModel(stitchedModel, buildOpts);
-                                    plan.AddExtras(stitchedModel, buildOpts, PluginApp.Sessions?.Equipment, session?.Profile?.Tolerances.DefaultSectionSize ?? 300, catalog, profile?.FittingStandard ?? "ASME-B16.5");
-                                    var builder = new AcadBuilder(doc.Database, tr, 1.0);
+                                    plan.AddExtras(stitchedModel, buildOpts, PluginApp.Sessions?.Equipment, session?.Profile?.Tolerances.DefaultSectionSize ?? 300, catalog, profile?.FittingStandard ?? "ASME-B16.5", session?.GetPms() ?? PluginApp.Sessions?.Pms, profile, session?.GetShapes() ?? PluginApp.Sessions?.Shapes);
+                                    var builder = new AcadBuilder(doc.Database, tr, 1.0, session?.GetShapes() ?? PluginApp.Sessions?.Shapes);
                                     var stats = builder.Build(plan, buildOpts);
                                     BuildCommand.PresentAs3D(doc.Database, tr, doc.Editor);
                                     tr.Commit();
@@ -626,8 +640,8 @@ namespace PipingAgent.AutoCAD
                     {
                         var buildOpts = new BuildOptions { ShowPortMarkers = showPortMarkers };
                         var plan = BuildPlan.FromModel(model, buildOpts);
-                        plan.AddExtras(model, buildOpts, PluginApp.Sessions?.Equipment, profile?.Tolerances.DefaultSectionSize ?? 300, catalog, profile?.FittingStandard ?? "ASME-B16.5");
-                        var builder = new AcadBuilder(db, tr, 1.0);
+                        plan.AddExtras(model, buildOpts, PluginApp.Sessions?.Equipment, profile?.Tolerances.DefaultSectionSize ?? 300, catalog, profile?.FittingStandard ?? "ASME-B16.5", PluginApp.Sessions?.Pms, profile, PluginApp.Sessions?.Shapes);
+                        var builder = new AcadBuilder(db, tr, 1.0, PluginApp.Sessions?.Shapes);
                         var stats = builder.Build(plan, buildOpts);
                         BuildCommand.PresentAs3D(db, tr, null);
                         tr.Commit();

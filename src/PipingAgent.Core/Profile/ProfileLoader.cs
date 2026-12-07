@@ -157,6 +157,7 @@ namespace PipingAgent.Core.Profile
                 Units = child.Units,
                 PipeStandard = child.PipeStandard ?? parent.PipeStandard,
                 FittingStandard = child.FittingStandard ?? parent.FittingStandard,
+                ValveStandard = child.ValveStandard ?? parent.ValveStandard,
                 Tolerances = child.HasTolerances ? child.Tolerances : parent.Tolerances,
                 StructureRules = child.StructureRules ?? parent.StructureRules,
             };

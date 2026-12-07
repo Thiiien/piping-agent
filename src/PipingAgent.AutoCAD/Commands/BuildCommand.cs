@@ -102,6 +102,7 @@ namespace PipingAgent.AutoCAD.Commands
             if (mode == "Loithu") options.FailAfterItems = 3;
             var plan = Plan(model, options, session);
             context.Write($"Piping Agent: kế hoạch dựng {plan.Summary()}. {blockers} vấn đề mức chặn đang mở.");
+            foreach (var w in plan.Warnings.Take(5)) context.Write("  Cảnh báo: " + w);
             foreach (var s in plan.Skipped.Take(5)) context.Write("  Bỏ qua " + s);
             if (mode == "Xemtruoc") return;
             if (blockers > 0 && mode != "Loithu")
@@ -122,7 +123,7 @@ namespace PipingAgent.AutoCAD.Commands
             }
             else
             {
-                var builder = new AcadBuilder(context.Database, context.Transaction, session.ScaleToMm);
+                var builder = new AcadBuilder(context.Database, context.Transaction, session.ScaleToMm, session.GetShapes());
                 stats = builder.Build(plan, options);
                 PresentAs3D(context.Database, context.Transaction, context.Editor);
                 if (PanelHost.IsGuiAvailable()) QueueShaded(context.Document);
@@ -147,7 +148,16 @@ namespace PipingAgent.AutoCAD.Commands
         internal static BuildPlan Plan(PipingModel model, BuildOptions options, Session.DocumentSession session)
         {
             var plan = BuildPlan.FromModel(model, options);
-            plan.AddExtras(model, options, PluginApp.Sessions?.Equipment, session.Profile?.Tolerances.DefaultSectionSize ?? 300, session.GetCatalog(), session.Profile?.FittingStandard ?? "ASME-B16.5");
+            plan.AddExtras(
+                model,
+                options,
+                PluginApp.Sessions?.Equipment,
+                session.Profile?.Tolerances.DefaultSectionSize ?? 300,
+                session.GetCatalog(),
+                session.Profile?.FittingStandard ?? "ASME-B16.5",
+                session.GetPms(),
+                session.Profile,
+                session.GetShapes());
             return plan;
         }
 
@@ -214,7 +224,7 @@ namespace PipingAgent.AutoCAD.Commands
                     context.Write("Piping Agent: bản 2D không phải DWG nên không tham chiếu làm nền được.");
                 }
 
-                var builder = new AcadBuilder(db, tr, session.ScaleToMm);
+                var builder = new AcadBuilder(db, tr, session.ScaleToMm, session.GetShapes());
                 var stats = builder.Build(plan, options);
                 PresentAs3D(db, tr, null);
                 tr.Commit();

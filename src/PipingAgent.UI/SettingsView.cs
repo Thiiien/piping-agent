@@ -195,7 +195,7 @@ namespace PipingAgent.UI
                 Model,
                 nameof(SettingsViewModel.DefaultProfilePath)));
 
-            var sysBtnRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
+            var sysBtnRow = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
             var btnAgentCfg = new Button
             {
                 Content = UiText.T("🤖 Cấu hình AI (PA_AGENTCONFIG)", "🤖 AI Config (PA_AGENTCONFIG)"),
@@ -216,10 +216,27 @@ namespace PipingAgent.UI
                 Padding = new Thickness(12, 0, 12, 0),
                 FontSize = 11.5,
                 Style = outlineBtnStyle,
+                Margin = new Thickness(0, 0, 8, 0),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
             btnLogs.Click += (_, __) => Model.OpenLogsFolder();
             sysBtnRow.Children.Add(btnLogs);
+
+            var btnLibrary = new Button
+            {
+                Content = UiText.T("📚 Thư viện Catalog & Spec", "📚 Catalog & Spec Library"),
+                Height = 30,
+                Padding = new Thickness(12, 0, 12, 0),
+                FontSize = 11.5,
+                Style = outlineBtnStyle,
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            btnLibrary.Click += (_, __) =>
+            {
+                Model.OpenLibraryManager();
+                CloseRequested?.Invoke(this, EventArgs.Empty);
+            };
+            sysBtnRow.Children.Add(btnLibrary);
             sysStack.Children.Add(sysBtnRow);
 
             cards.Children.Add(SectionCard(UiText.T("HỆ THỐNG & CHẨN ĐOÁN", "SYSTEM & DIAGNOSTICS"), sysStack, 0));

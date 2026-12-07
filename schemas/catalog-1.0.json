@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://piping-agent.local/schemas/catalog-1.0.json",
+  "title": "Piping Agent Geometric Catalog Schema 1.0",
+  "type": "object",
+  "required": ["schemaVersion", "standard"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "standard": { "type": "string", "minLength": 1, "description": "Catalog Standard (vd: ASME-B16.5, ASME-B36.10, JIS-B2220, HY-LOK)." },
+    "title": { "type": ["string", "null"] },
+    "units": { "type": "string", "default": "mm" },
+    "verified": { "type": "boolean", "default": false },
+    "note": { "type": ["string", "null"] },
+    "pipes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["dn", "od"],
+        "properties": {
+          "dn": { "type": "integer", "minimum": 1 },
+          "nps": { "type": ["string", "null"] },
+          "schedule": { "type": ["string", "null"] },
+          "od": { "type": "number", "exclusiveMinimum": 0 },
+          "wall": {
+            "type": ["object", "null"],
+            "additionalProperties": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        }
+      }
+    },
+    "fittings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "dn", "dims"],
+        "properties": {
+          "type": { "type": "string", "minLength": 1 },
+          "dn": { "type": "integer", "minimum": 1 },
+          "dn2": { "type": ["integer", "null"], "minimum": 1 },
+          "rating": { "type": ["string", "null"] },
+          "endConnection": { "type": ["string", "null"] },
+          "shapeId": { "type": ["string", "null"] },
+          "partNumber": { "type": ["string", "null"] },
+          "dims": {
+            "type": "object",
+            "additionalProperties": { "type": "number" }
+          }
+        }
+      }
+    }
+  }
+}

@@ -39,11 +39,29 @@ namespace PipingAgent.Core.Catalog
 
         public string? Nps { get; set; }
 
+        /// <summary>Độ dày danh nghĩa tùy chọn nếu tách riêng từng dòng theo schedule (ví dụ <c>40</c>, <c>10S</c>).</summary>
+        public string? Schedule { get; set; }
+
         /// <summary>Đường kính ngoài, mm.</summary>
         public double Od { get; set; }
 
         /// <summary>Chiều dày theo schedule, mm. Khoá ví dụ <c>STD</c>, <c>XS</c>, <c>40</c>, <c>80</c>.</summary>
         public Dictionary<string, double>? Wall { get; set; }
+
+        public double? GetWall(string? schedule)
+        {
+            if (Wall == null || Wall.Count == 0 || string.IsNullOrWhiteSpace(schedule)) return null;
+            if (Wall.TryGetValue(schedule!.Trim(), out var exact)) return exact;
+            var norm = PipeCatalog.NormalizeSchedule(schedule);
+            foreach (var kv in Wall)
+            {
+                if (string.Equals(PipeCatalog.NormalizeSchedule(kv.Key), norm, StringComparison.OrdinalIgnoreCase))
+                {
+                    return kv.Value;
+                }
+            }
+            return null;
+        }
     }
 
     public sealed class FittingSize
@@ -55,6 +73,15 @@ namespace PipingAgent.Core.Catalog
 
         /// <summary>DN nhánh với tê thu, DN nhỏ với côn thu. Null với phụ kiện cùng cỡ.</summary>
         public int? Dn2 { get; set; }
+
+        /// <summary>Cấp áp lực tùy chọn (ví dụ <c>150#</c>, <c>300#</c>, <c>JIS10K</c>). Null áp dụng chung.</summary>
+        public string? Rating { get; set; }
+
+        /// <summary>Kiểu kết nối đầu tùy chọn (ví dụ <c>RF</c>, <c>BW</c>, <c>SW</c>, <c>PT</c>).</summary>
+        public string? EndConnection { get; set; }
+
+        /// <summary>Mã khuôn hình học tham số gợi ý (ví dụ <c>builtin:flange_wn</c> hoặc id của JSON Shape Recipe).</summary>
+        public string? ShapeId { get; set; }
 
         /// <summary>Mã phụ tùng nhà sản xuất (ví dụ: HB1H-4T, CTA-8).</summary>
         public string? PartNumber { get; set; }
@@ -120,19 +147,31 @@ namespace PipingAgent.Core.Catalog
             if (_files.TryGetValue(file.Standard, out var existing))
             {
                 // Hợp nhất dữ liệu ống và phụ kiện khi nạp nhiều tầng (Built-in -> Company -> Project, ADR-16)
-                var pipes = new Dictionary<int, PipeSize>();
-                foreach (var p in existing.Pipes) pipes[p.Dn] = p;
-                foreach (var p in file.Pipes) pipes[p.Dn] = p;
+                var pipes = existing.Pipes.ToList();
+                foreach (var p in file.Pipes)
+                {
+                    var pSched = NormalizeSchedule(p.Schedule);
+                    var idx = pipes.FindIndex(x => x.Dn == p.Dn && string.Equals(NormalizeSchedule(x.Schedule), pSched, StringComparison.OrdinalIgnoreCase));
+                    if (idx >= 0) pipes[idx] = p;
+                    else pipes.Add(p);
+                }
 
                 var fittings = existing.Fittings.ToList();
                 foreach (var f in file.Fittings)
                 {
-                    var idx = fittings.FindIndex(x => string.Equals(x.Type, f.Type, StringComparison.OrdinalIgnoreCase) && x.Dn == f.Dn && x.Dn2 == f.Dn2);
+                    var fRating = NormalizeRating(f.Rating);
+                    var fEnd = NormalizeEndConnection(f.EndConnection);
+                    var idx = fittings.FindIndex(x =>
+                        string.Equals(x.Type, f.Type, StringComparison.OrdinalIgnoreCase) &&
+                        x.Dn == f.Dn &&
+                        x.Dn2 == f.Dn2 &&
+                        string.Equals(NormalizeRating(x.Rating), fRating, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(NormalizeEndConnection(x.EndConnection), fEnd, StringComparison.OrdinalIgnoreCase));
                     if (idx >= 0) fittings[idx] = f;
                     else fittings.Add(f);
                 }
 
-                existing.Pipes = pipes.Values.ToList();
+                existing.Pipes = pipes;
                 existing.Fittings = fittings;
                 existing.Verified = existing.Verified && file.Verified;
             }
@@ -157,70 +196,200 @@ namespace PipingAgent.Core.Catalog
             return new CatalogLookup<double>(p.Reason!);
         }
 
-        public CatalogLookup<PipeSize> Pipe(string? standard, int dn)
+        public CatalogLookup<PipeSize> Pipe(string? standard, int dn) => Pipe(standard, dn, null);
+
+        public CatalogLookup<PipeSize> Pipe(string? standard, int dn, string? schedule)
         {
-            CatalogFile? file = null;
-            if (!string.IsNullOrWhiteSpace(standard))
+            var file = FindCatalogFile(standard, hasPipes: true, out var errorReason);
+            if (file == null) return new CatalogLookup<PipeSize>(errorReason!);
+
+            var candidates = file.Pipes.Where(p => p.Dn == dn).ToList();
+            if (candidates.Count == 0) return new CatalogLookup<PipeSize>($"DN{dn} không có trong {file.Standard}.");
+
+            PipeSize? size = null;
+            if (!string.IsNullOrWhiteSpace(schedule))
             {
-                if (!_files.TryGetValue(standard!, out file))
-                {
-                    var clean = standard!.Replace("-", "").Replace(" ", "").ToLowerInvariant();
-                    file = _files.Values.FirstOrDefault(f => f.Standard.Replace("-", "").Replace(" ", "").ToLowerInvariant().Contains(clean));
-                }
-                if (file == null)
-                {
-                    return new CatalogLookup<PipeSize>($"Chưa nạp danh mục ống '{standard}'.");
-                }
+                var normSched = NormalizeSchedule(schedule);
+                size = candidates.FirstOrDefault(p => string.Equals(NormalizeSchedule(p.Schedule), normSched, StringComparison.OrdinalIgnoreCase))
+                    ?? candidates.FirstOrDefault(p => string.IsNullOrWhiteSpace(p.Schedule) && p.GetWall(schedule).HasValue)
+                    ?? candidates.FirstOrDefault(p => string.IsNullOrWhiteSpace(p.Schedule));
             }
             else
             {
-                file = _files.Values.FirstOrDefault(f => f.Pipes.Count > 0);
-                if (file == null)
-                {
-                    return new CatalogLookup<PipeSize>("Chưa nạp danh mục ống nào.");
-                }
+                size = candidates.FirstOrDefault(p => string.IsNullOrWhiteSpace(p.Schedule)) ?? candidates[0];
             }
 
-            var size = file.Pipes.FirstOrDefault(p => p.Dn == dn);
-            if (size == null) return new CatalogLookup<PipeSize>($"DN{dn} không có trong {file.Standard}.");
+            if (size == null) return new CatalogLookup<PipeSize>($"DN{dn} ({schedule}) không có trong {file.Standard}.");
             return new CatalogLookup<PipeSize>(size, file.Verified);
         }
 
         public CatalogLookup<FittingSize> Fitting(string? standard, string type, int dn, int? dn2 = null)
+            => Fitting(standard, type, dn, dn2, null, null);
+
+        public CatalogLookup<FittingSize> Fitting(string? standard, string type, int dn, int? dn2, string? rating, string? endConnection = null)
         {
             var normType = NormalizeFittingType(type);
-            CatalogFile? file = null;
-            if (!string.IsNullOrWhiteSpace(standard))
-            {
-                if (!_files.TryGetValue(standard!, out file))
-                {
-                    var clean = standard!.Replace("-", "").Replace(" ", "").ToLowerInvariant();
-                    file = _files.Values.FirstOrDefault(f => f.Standard.Replace("-", "").Replace(" ", "").ToLowerInvariant().Contains(clean));
-                }
-                if (file == null)
-                {
-                    return new CatalogLookup<FittingSize>($"Chưa nạp danh mục phụ kiện '{standard}'.");
-                }
-            }
-            else
-            {
-                file = _files.Values.FirstOrDefault(f => f.Fittings.Any(x => string.Equals(x.Type, type, StringComparison.OrdinalIgnoreCase) || string.Equals(x.Type, normType, StringComparison.OrdinalIgnoreCase)));
-                if (file == null)
-                {
-                    return new CatalogLookup<FittingSize>("Chưa nạp danh mục phụ kiện nào.");
-                }
-            }
+            var file = FindFittingCatalogFile(standard, type, normType, out var errorReason);
+            if (file == null) return new CatalogLookup<FittingSize>(errorReason!);
 
-            // Khớp đúng cỡ nhánh trước; mục không ghi dn2 áp cho mọi cỡ nhánh, ví dụ chiều dài côn thu theo đầu lớn.
-            var candidates = file.Fittings.Where(x => (string.Equals(x.Type, type, StringComparison.OrdinalIgnoreCase) || string.Equals(x.Type, normType, StringComparison.OrdinalIgnoreCase)) && x.Dn == dn).ToList();
-            var f = candidates.FirstOrDefault(x => x.Dn2 == dn2) ?? (dn2.HasValue ? candidates.FirstOrDefault(x => x.Dn2 == null) : null);
+            var candidates = file.Fittings
+                .Where(x => (string.Equals(x.Type, type, StringComparison.OrdinalIgnoreCase) || string.Equals(x.Type, normType, StringComparison.OrdinalIgnoreCase)) && x.Dn == dn)
+                .ToList();
+
+            var f = SelectBestFittingCandidate(candidates, dn2, rating, endConnection);
             if (f == null)
             {
                 var size = dn2.HasValue ? $"DN{dn}x{dn2}" : $"DN{dn}";
-                return new CatalogLookup<FittingSize>($"{type} {size} không có trong {file.Standard}.");
+                var extra = string.Join(" ", new[] { rating, endConnection }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                var suffix = string.IsNullOrEmpty(extra) ? string.Empty : $" ({extra})";
+                return new CatalogLookup<FittingSize>($"{type} {size}{suffix} không có trong {file.Standard}.");
             }
 
             return new CatalogLookup<FittingSize>(f, file.Verified);
+        }
+
+        private CatalogFile? FindCatalogFile(string? standard, bool hasPipes, out string? errorReason)
+        {
+            errorReason = null;
+            if (!string.IsNullOrWhiteSpace(standard))
+            {
+                if (_files.TryGetValue(standard!, out var exact)) return exact;
+                var clean = standard!.Replace("-", "").Replace(" ", "").ToLowerInvariant();
+                var fuzzy = _files.Values.FirstOrDefault(f => f.Standard.Replace("-", "").Replace(" ", "").ToLowerInvariant().Contains(clean));
+                if (fuzzy != null) return fuzzy;
+                errorReason = $"Chưa nạp danh mục ống '{standard}'.";
+                return null;
+            }
+
+            var any = hasPipes
+                ? _files.Values.FirstOrDefault(f => f.Pipes.Count > 0)
+                : _files.Values.FirstOrDefault();
+            if (any == null) errorReason = "Chưa nạp danh mục ống nào.";
+            return any;
+        }
+
+        private CatalogFile? FindFittingCatalogFile(string? standard, string type, string normType, out string? errorReason)
+        {
+            errorReason = null;
+            if (!string.IsNullOrWhiteSpace(standard))
+            {
+                if (_files.TryGetValue(standard!, out var exact)) return exact;
+                var clean = standard!.Replace("-", "").Replace(" ", "").ToLowerInvariant();
+                var fuzzy = _files.Values.FirstOrDefault(f => f.Standard.Replace("-", "").Replace(" ", "").ToLowerInvariant().Contains(clean));
+                if (fuzzy != null) return fuzzy;
+                errorReason = $"Chưa nạp danh mục phụ kiện '{standard}'.";
+                return null;
+            }
+
+            var any = _files.Values.FirstOrDefault(f => f.Fittings.Any(x =>
+                string.Equals(x.Type, type, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(x.Type, normType, StringComparison.OrdinalIgnoreCase)));
+            if (any == null) errorReason = "Chưa nạp danh mục phụ kiện nào.";
+            return any;
+        }
+
+        private static FittingSize? SelectBestFittingCandidate(List<FittingSize> candidates, int? dn2, string? rating, string? endConnection)
+        {
+            if (candidates.Count == 0) return null;
+            var reqRating = NormalizeRating(rating);
+            var reqEnd = NormalizeEndConnection(endConnection);
+
+            // Lọc theo DN2 trước: ưu tiên khớp chính xác dn2, sau đó đến mục dùng chung (dn2 == null).
+            var dnMatches = candidates
+                .Where(x => x.Dn2 == dn2 || (dn2.HasValue && x.Dn2 == null))
+                .OrderByDescending(x => x.Dn2 == dn2 ? 1 : 0)
+                .ToList();
+            if (dnMatches.Count == 0) return null;
+
+            int Score(FittingSize x)
+            {
+                var xRating = NormalizeRating(x.Rating);
+                var xEnd = NormalizeEndConnection(x.EndConnection);
+                var score = x.Dn2 == dn2 ? 1000 : 100;
+
+                if (!string.IsNullOrEmpty(reqRating))
+                {
+                    if (string.Equals(xRating, reqRating, StringComparison.OrdinalIgnoreCase)) score += 200;
+                    else if (string.IsNullOrEmpty(xRating)) score += 50; // Mục không ghi rating làm dự phòng tương thích ngược
+                    else return -1; // Đã ghi rõ rating khác với yêu cầu -> loại
+                }
+                else
+                {
+                    if (string.IsNullOrEmpty(xRating)) score += 40;
+                    else if (string.Equals(xRating, "150#", StringComparison.OrdinalIgnoreCase)) score += 20;
+                }
+
+                if (!string.IsNullOrEmpty(reqEnd))
+                {
+                    if (string.Equals(xEnd, reqEnd, StringComparison.OrdinalIgnoreCase)) score += 40;
+                    else if (string.IsNullOrEmpty(xEnd)) score += 10;
+                    else return -1;
+                }
+                else if (string.IsNullOrEmpty(xEnd))
+                {
+                    score += 5;
+                }
+
+                return score;
+            }
+
+            return dnMatches
+                .Select(x => (Item: x, Score: Score(x)))
+                .Where(x => x.Score >= 0)
+                .OrderByDescending(x => x.Score)
+                .Select(x => x.Item)
+                .FirstOrDefault();
+        }
+
+        public static string NormalizeRating(string? rating)
+        {
+            if (string.IsNullOrWhiteSpace(rating)) return string.Empty;
+            var r = rating!.Trim().ToUpperInvariant().Replace(" ", "").Replace("-", "");
+            if (r.StartsWith("CLASS", StringComparison.Ordinal)) r = r.Substring(5);
+            else if (r.StartsWith("CL", StringComparison.Ordinal) && r.Length > 2 && char.IsDigit(r[2])) r = r.Substring(2);
+            if (r.EndsWith("LB", StringComparison.Ordinal)) r = r.Substring(0, r.Length - 2) + "#";
+            if (r == "150" || r == "300" || r == "600" || r == "800" || r == "900" || r == "1500" || r == "2500") r += "#";
+            if (r == "10K" || r == "20K" || r == "30K" || r == "63K") r = "JIS" + r;
+            return r;
+        }
+
+        public static string NormalizeSchedule(string? schedule)
+        {
+            if (string.IsNullOrWhiteSpace(schedule)) return string.Empty;
+            var s = schedule!.Trim().ToUpperInvariant().Replace(" ", "").Replace("-", "");
+            if (s.StartsWith("SCH", StringComparison.Ordinal)) s = s.Substring(3);
+            return s;
+        }
+
+        public static string NormalizeEndConnection(string? endConnection)
+        {
+            if (string.IsNullOrWhiteSpace(endConnection)) return string.Empty;
+            var e = endConnection!.Trim().ToUpperInvariant().Replace(" ", "").Replace("-", "_");
+            switch (e)
+            {
+                case "FLANGED":
+                case "RF":
+                case "FF":
+                case "RTJ":
+                    return e == "FLANGED" ? "RF" : e;
+                case "SOCKET_WELD":
+                case "SW":
+                    return "SW";
+                case "BUTT_WELD":
+                case "BW":
+                    return "BW";
+                case "THREADED":
+                case "NPT":
+                case "PT":
+                case "SCREWED":
+                case "THD":
+                    return e == "NPT" || e == "PT" ? e : "THREADED";
+                case "COMPRESSION":
+                case "COMP":
+                    return "COMPRESSION";
+                default:
+                    return e;
+            }
         }
 
         /// <summary>
@@ -270,8 +439,11 @@ namespace PipingAgent.Core.Catalog
 
         /// <summary>Một kích thước đặt tên của phụ kiện, ví dụ <c>A</c> của co.</summary>
         public CatalogLookup<double> FittingDim(string? standard, string type, int dn, string dim, int? dn2 = null)
+            => FittingDim(standard, type, dn, dim, dn2, null, null);
+
+        public CatalogLookup<double> FittingDim(string? standard, string type, int dn, string dim, int? dn2, string? rating, string? endConnection = null)
         {
-            var f = Fitting(standard, type, dn, dn2);
+            var f = Fitting(standard, type, dn, dn2, rating, endConnection);
             if (!f.Found) return new CatalogLookup<double>(f.Reason!);
             if (!f.Value.Dims.TryGetValue(dim, out var v)) return new CatalogLookup<double>($"{type} DN{dn} không có kích thước '{dim}'.");
             return new CatalogLookup<double>(v, f.Verified);

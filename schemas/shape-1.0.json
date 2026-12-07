@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://piping-agent.local/schemas/shape-1.0.json",
+  "title": "Piping Agent Parametric Shape Recipe Schema 1.0",
+  "type": "object",
+  "required": ["schemaVersion", "id"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "id": { "type": "string", "minLength": 1 },
+    "title": { "type": ["string", "null"] },
+    "kind": { "type": "string", "default": "component" },
+    "params": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "from": { "type": "string" },
+          "default": { "type": ["number", "null"] }
+        }
+      }
+    },
+    "primitives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["shape"],
+        "properties": {
+          "shape": { "type": "string", "enum": ["cylinder", "cone", "box", "sphere", "ring"] },
+          "op": { "type": "string", "enum": ["unite", "subtract"] },
+          "axis": { "type": "string", "enum": ["x", "y", "z"] },
+          "diameter": { "type": ["number", "string", "null"] },
+          "topDiameter": { "type": ["number", "string", "null"] },
+          "tubeDiameter": { "type": ["number", "string", "null"] },
+          "length": { "type": ["number", "string", "null"] },
+          "size": { "type": ["array", "null"], "minItems": 3, "maxItems": 3 },
+          "center": { "type": ["array", "null"], "minItems": 3, "maxItems": 3 }
+        }
+      }
+    },
+    "ports": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "at"],
+        "properties": {
+          "name": { "type": "string" },
+          "at": { "type": "array", "minItems": 3, "maxItems": 3 },
+          "direction": { "type": "string" },
+          "kind": { "type": "string" }
+        }
+      }
+    }
+  }
+}

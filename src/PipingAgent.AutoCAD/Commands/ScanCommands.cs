@@ -270,4 +270,27 @@ namespace PipingAgent.AutoCAD.Commands
             context.Write("Piping Agent: đã mở bảng điều khiển.");
         }
     }
+
+    /// <summary>PA_LIBRARY: mở thẳng thẻ Thư viện (Catalog / PMS / Shape) trong bảng điều khiển.</summary>
+    public sealed class LibraryCommand : CommandBase
+    {
+        protected override string Name => "PA_LIBRARY";
+
+        [CommandMethod("PA_LIBRARY")]
+        public void OpenLibrary() => Execute();
+
+        protected override void Run(CommandContext context)
+        {
+            if (!PanelHost.IsGuiAvailable())
+            {
+                var docName = context.Document?.Name;
+                var entries = PipingAgent.Hosting.LibraryLayers.ListEntries(Session.ProfileStore.PluginDirectory, docName);
+                context.Write($"Piping Agent: đang nạp {entries.Count(e => e.Enabled)}/{entries.Count} tệp Catalog/PMS/Shape.");
+                return;
+            }
+
+            PanelHost.ShowLibraryTab();
+            context.Write("Piping Agent: đã mở thẻ Thư viện Catalog & Spec (PA_LIBRARY).");
+        }
+    }
 }

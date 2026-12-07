@@ -172,9 +172,10 @@ namespace PipingAgent.AutoCAD.Ribbon
                 new Spec { Command = "PA_RERUN", Icon = "rerun", Title = UiText.T("Chạy lại", "Re-run"), KeyTip = "CL", Tip = UiText.T("Chạy lại nhận diện với các quyết định đã lưu.", "Re-run recognition applying saved overrides.") }));
             tab.Panels.Add(new RibbonPanel { Source = plan });
 
-            // Tiện ích: kiểm tra hệ thống và làm mới Ribbon.
+            // Tiện ích: thư viện Catalog/Spec, kiểm tra hệ thống và làm mới Ribbon.
             var tools = Panel(UiText.T("Tiện ích", "Utilities"));
             tools.Items.Add(Column(
+                new Spec { Command = "PA_LIBRARY", Icon = "panel", Title = UiText.T("Thư viện Spec", "Catalog & Spec"), KeyTip = "TV", Tip = UiText.T("Mở thẻ Thư viện để nạp tài liệu Catalog, Piping Spec (PMS) và Shape (JSON/CSV/XLSX/PDF).", "Open Library tab to import Catalog, Piping Spec (PMS) and Shape files.") },
                 new Spec { Command = "PA_HELLO", Icon = "hello", Title = UiText.T("Kiểm tra hệ thống", "System Check"), KeyTip = "HT", Tip = UiText.T("In phiên bản plug-in, môi trường thực thi và đường dẫn nhật ký.", "Print plug-in version, runtime environment and log path.") },
                 new Spec { Command = "PA_RIBBON", Icon = "rerun", Title = UiText.T("Làm mới Ribbon", "Refresh Ribbon"), KeyTip = "RB", Tip = UiText.T("Hiện lại thẻ ribbon Piping Agent nếu bị mất sau khi đổi workspace.", "Restore the Piping Agent ribbon tab after workspace changes.") }));
             tab.Panels.Add(new RibbonPanel { Source = tools });

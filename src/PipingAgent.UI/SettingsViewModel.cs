@@ -159,6 +159,10 @@ namespace PipingAgent.UI
 
         public void OpenLogsFolder() => Host.OpenLogsFolder();
 
+        public Action? OpenLibraryHandler { get; set; }
+
+        public void OpenLibraryManager() => OpenLibraryHandler?.Invoke();
+
         public event PropertyChangedEventHandler? PropertyChanged;
 
         private void OnPropertyChanged([CallerMemberName] string? name = null) =>

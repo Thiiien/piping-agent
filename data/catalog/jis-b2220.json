@@ -1,0 +1,26 @@
+{
+  "schemaVersion": "1.0",
+  "standard": "JIS-B2220",
+  "title": "Steel Pipe Flanges JIS B2220 10K (15A đến 600A)",
+  "units": "mm",
+  "verified": false,
+  "note": "Kích thước mặt bích JIS 10K dùng cho các spec hệ JIS (J041, J045).",
+  "pipes": [],
+  "fittings": [
+    { "type": "FLG_SO", "dn": 15, "rating": "JIS10K", "dims": { "OD": 95.0, "tf": 12.0, "L": 22.0, "BC": 70.0, "N": 4, "hole": 15.0 } },
+    { "type": "FLG_SO", "dn": 20, "rating": "JIS10K", "dims": { "OD": 100.0, "tf": 14.0, "L": 24.0, "BC": 75.0, "N": 4, "hole": 15.0 } },
+    { "type": "FLG_SO", "dn": 25, "rating": "JIS10K", "dims": { "OD": 125.0, "tf": 14.0, "L": 25.0, "BC": 90.0, "N": 4, "hole": 19.0 } },
+    { "type": "FLG_SO", "dn": 40, "rating": "JIS10K", "dims": { "OD": 140.0, "tf": 16.0, "L": 28.0, "BC": 105.0, "N": 4, "hole": 19.0 } },
+    { "type": "FLG_SO", "dn": 50, "rating": "JIS10K", "dims": { "OD": 155.0, "tf": 16.0, "L": 29.0, "BC": 120.0, "N": 4, "hole": 19.0 } },
+    { "type": "FLG_SO", "dn": 80, "rating": "JIS10K", "dims": { "OD": 185.0, "tf": 18.0, "L": 34.0, "BC": 150.0, "N": 8, "hole": 19.0 } },
+    { "type": "FLG_SO", "dn": 100, "rating": "JIS10K", "dims": { "OD": 210.0, "tf": 18.0, "L": 36.0, "BC": 175.0, "N": 8, "hole": 19.0 } },
+    { "type": "FLG_SO", "dn": 150, "rating": "JIS10K", "dims": { "OD": 280.0, "tf": 22.0, "L": 45.0, "BC": 240.0, "N": 8, "hole": 23.0 } },
+    { "type": "FLG_SO", "dn": 200, "rating": "JIS10K", "dims": { "OD": 330.0, "tf": 22.0, "L": 50.0, "BC": 290.0, "N": 12, "hole": 23.0 } },
+    { "type": "FLG_SO", "dn": 250, "rating": "JIS10K", "dims": { "OD": 400.0, "tf": 24.0, "L": 57.0, "BC": 355.0, "N": 12, "hole": 25.0 } },
+    { "type": "FLG_SO", "dn": 300, "rating": "JIS10K", "dims": { "OD": 445.0, "tf": 24.0, "L": 62.0, "BC": 400.0, "N": 16, "hole": 25.0 } },
+    { "type": "FLG_BL", "dn": 50, "rating": "JIS10K", "dims": { "OD": 155.0, "tf": 16.0, "BC": 120.0, "N": 4, "hole": 19.0 } },
+    { "type": "FLG_BL", "dn": 100, "rating": "JIS10K", "dims": { "OD": 210.0, "tf": 18.0, "BC": 175.0, "N": 8, "hole": 19.0 } },
+    { "type": "FLG_BL", "dn": 150, "rating": "JIS10K", "dims": { "OD": 280.0, "tf": 22.0, "BC": 240.0, "N": 8, "hole": 23.0 } },
+    { "type": "FLG_BL", "dn": 200, "rating": "JIS10K", "dims": { "OD": 330.0, "tf": 22.0, "BC": 290.0, "N": 12, "hole": 23.0 } }
+  ]
+}

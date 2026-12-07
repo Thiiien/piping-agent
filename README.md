@@ -41,10 +41,10 @@ dotnet run -c Release --project src\PipingAgent.Cli -- batch <thư mục bản v
 | `src/PipingAgent.UI` | Bảng điều khiển WPF |
 | `src/PipingAgent.AutoCAD` | Plug-in, hai bản net48 và net8.0-windows; bản net48 chưa thử trên AutoCAD cũ |
 | `src/PipingAgent.Cli` | Dòng lệnh |
-| `schemas` | `piping-ir-1.0.json`, hợp đồng IR |
-| `data/catalog` | ASME B36.10, B16.9, B16.10, DN15 đến DN600. Số liệu chép tay, chưa được chuyên gia ký, tệp ghi `verified: false`. Bảng JIS 10K trong mã chưa kiểm chứng |
+| `schemas` | `piping-ir-1.0.json`, `catalog-1.0.json`, `pms-1.0.json`, `shape-1.0.json` |
+| `data/catalog`, `data/pms`, `data/shapes` | Dữ liệu mặc định (Catalog mm, PMS Piping Spec, Shape Recipe). Người dùng cuối cập nhật dữ liệu riêng tại `%LOCALAPPDATA%\PipingAgent\`, `%PROGRAMDATA%\PipingAgent\`, cạnh `.dwg`, hoặc qua tab **Thư viện** (`PA_LIBRARY`) theo [`docs/HUONG_DAN_CATALOG_VA_SPEC.md`](docs/HUONG_DAN_CATALOG_VA_SPEC.md) |
 | `data/profiles`, `data/equipment` | Hồ sơ quy ước và thư viện thiết bị cho mặt bằng 2D, chép cạnh DLL khi dựng |
-| `tests/*` | xUnit cho lõi, bộ đọc DXF và kiến trúc. Chưa có test cho Iso, plug-in, CLI |
+| `tests/*` | xUnit cho lõi, Iso, bộ đọc DXF, công cụ Agent và kiến trúc. Chưa có test cho plug-in AutoCAD và CLI |
 | `tools` | `dxf_survey.py` khảo sát layer, loại đối tượng, block, chữ của một DXF mới |
 | `data/private`, `docs/dataTemplate` | Bản vẽ khách hàng chưa ẩn danh. Đã loại khỏi kho mã. Không bao giờ commit |
 

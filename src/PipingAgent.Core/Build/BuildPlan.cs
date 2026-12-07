@@ -31,6 +31,16 @@ namespace PipingAgent.Core.Build
 
         public string Layer { get; set; } = string.Empty;
 
+        public string? PipingSpec { get; set; }
+
+        public string CatalogStandard { get; set; } = string.Empty;
+
+        public string Rating { get; set; } = string.Empty;
+
+        public string Schedule { get; set; } = string.Empty;
+
+        public string EndConnection { get; set; } = string.Empty;
+
         public List<string> SourceHandles { get; set; } = new List<string>();
 
         /// <summary>Cổng nối của khối, tính bởi <see cref="BuildPorts.Compute"/>; mối nối ghi vào <see cref="Port.MateIrId"/>.</summary>
@@ -152,6 +162,9 @@ namespace PipingAgent.Core.Build
         /// <summary>Phần tử IR bị bỏ qua và lý do.</summary>
         public List<string> Skipped { get; } = new List<string>();
 
+        /// <summary>Cảnh báo không chặn khi thiếu PMS/Catalog (vẫn dựng bằng giá trị mặc định).</summary>
+        public List<string> Warnings { get; } = new List<string>();
+
         public IEnumerable<BuildItem> Items => Pipes.Cast<BuildItem>().Concat(Elbows).Concat(Tees).Concat(Components).Concat(EquipmentItems).Concat(Structures);
 
         public int Count => Pipes.Count + Elbows.Count + Tees.Count + Components.Count + EquipmentItems.Count + Structures.Count;
@@ -186,9 +199,11 @@ namespace PipingAgent.Core.Build
             if (options == null) throw new ArgumentNullException(nameof(options));
             var plan = new BuildPlan();
             var lines = model.Lines.ToDictionary(l => l.Id, l => l.Tag, StringComparer.Ordinal);
+            var specs = model.Lines.ToDictionary(l => l.Id, l => l.Spec, StringComparer.Ordinal);
             var nodes = model.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
             var segments = model.Segments.ToDictionary(s => s.Id, StringComparer.Ordinal);
             string Tag(string lineId) => lines.TryGetValue(lineId, out var t) ? t : string.Empty;
+            string? Spec(string lineId) => specs.TryGetValue(lineId, out var s) ? s : null;
 
             foreach (var seg in model.Segments)
             {
@@ -226,6 +241,7 @@ namespace PipingAgent.Core.Build
                 {
                     IrId = seg.Id,
                     LineTag = tag,
+                    PipingSpec = Spec(seg.LineId),
                     Dn = seg.Dn,
                     Od = seg.Od,
                     Layer = LayerName(options.LayerPattern, tag, "PIPE", seg.Dn),
@@ -240,7 +256,7 @@ namespace PipingAgent.Core.Build
                 var segs = node.Segments.Where(segments.ContainsKey).Select(id => segments[id]).ToList();
                 try
                 {
-                    PlanNode(plan, node, segs, nodes, options, Tag);
+                    PlanNode(plan, node, segs, nodes, options, Tag, Spec);
                 }
                 catch (System.Exception ex)
                 {
@@ -251,7 +267,7 @@ namespace PipingAgent.Core.Build
             return plan;
         }
 
-        private static void PlanNode(BuildPlan plan, Node node, List<Segment> segs, Dictionary<string, Node> nodes, BuildOptions options, Func<string, string> Tag)
+        private static void PlanNode(BuildPlan plan, Node node, List<Segment> segs, Dictionary<string, Node> nodes, BuildOptions options, Func<string, string> Tag, Func<string, string?> Spec)
         {
             {
                 switch (node.Kind)
@@ -321,6 +337,7 @@ namespace PipingAgent.Core.Build
                                 {
                                     IrId = seg.Id,
                                     LineTag = segTag,
+                                    PipingSpec = Spec(seg.LineId),
                                     Dn = seg.Dn,
                                     Od = seg.Od,
                                     Layer = LayerName(options.LayerPattern, segTag, "PIPE", seg.Dn),
@@ -337,6 +354,7 @@ namespace PipingAgent.Core.Build
                             {
                                 IrId = node.Id,
                                 LineTag = tag,
+                                PipingSpec = Spec(s1.LineId),
                                 Dn = Math.Max(s1.Dn, s2.Dn),
                                 Od = od,
                                 Layer = LayerName(options.LayerPattern, tag, "ELBOW", Math.Max(s1.Dn, s2.Dn)),
@@ -398,6 +416,7 @@ namespace PipingAgent.Core.Build
                             {
                                 IrId = node.Id,
                                 LineTag = tag,
+                                PipingSpec = Spec(runSegs[0].LineId),
                                 Dn = dn,
                                 Od = od,
                                 Layer = LayerName(options.LayerPattern, tag, "TEE", dn),
@@ -447,6 +466,7 @@ namespace PipingAgent.Core.Build
                             {
                                 IrId = node.Id,
                                 LineTag = tag,
+                                PipingSpec = Spec(s1.LineId),
                                 Dn = dnLarge,
                                 Od = Math.Max(s1.Od, s2.Od),
                                 Layer = LayerName(options.LayerPattern, tag, "FITTING", dnLarge),

@@ -65,6 +65,8 @@ namespace PipingAgent.AutoCAD.Commands
                 Summary = session.LastResult?.Model.Source == null ? null : BuildSummary(session),
                 Model = session.LastResult?.Model,
                 Catalog = session.GetCatalog(),
+                Pms = session.GetPms(),
+                Shapes = session.GetShapes(),
                 Profile = session.Profile,
                 AllowAction = config.AllowAction == true,
                 ApplyMutationExecutor = p => session.ApplyMutation(p),
@@ -74,6 +76,7 @@ namespace PipingAgent.AutoCAD.Commands
             };
             foreach (var kvp in session.Proposals) toolContext.Proposals[kvp.Key] = kvp.Value;
             var registry = ReadOnlyTools.Register(new ToolRegistry());
+            LibraryTools.Register(registry);
             ActionTools.Register(registry);
             var sessionContext = $"Bản vẽ {session.DrawingName}, {session.LastEntities.Count} đối tượng, hồ sơ quy ước {session.Profile?.Id ?? "chưa chọn"}. " +
                 (session.LastResult != null ? RecognitionReport.ToText(session.LastResult, maxLayers: 5, maxIssues: 0) : string.Empty);
@@ -231,6 +234,8 @@ namespace PipingAgent.AutoCAD.Commands
                 Summary = PipingAgent.Core.Source.SourceEntityExtensions.Summarize(session.LastEntities),
                 Model = session.LastResult?.Model,
                 Catalog = session.GetCatalog(),
+                Pms = session.GetPms(),
+                Shapes = session.GetShapes(),
                 Profile = session.Profile,
             };
             var registry = ReadOnlyTools.Register(new ToolRegistry());

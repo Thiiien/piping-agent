@@ -6,6 +6,9 @@ using PipingAgent.Core.Catalog;
 using PipingAgent.Core.Equipment;
 using PipingAgent.Core.Geometry;
 using PipingAgent.Core.Ir;
+using PipingAgent.Core.Pms;
+using PipingAgent.Core.Profile;
+using PipingAgent.Core.Shapes;
 
 namespace PipingAgent.Core.Build
 {
@@ -36,6 +39,12 @@ namespace PipingAgent.Core.Build
 
         /// <summary>Đúng khi cấu kiện trùm lên ống, như cổ mặt bích SO hay olet, nên không cắt ống.</summary>
         public bool OverlapsPipe { get; set; }
+
+        public string Operator { get; set; } = string.Empty;
+
+        public string ShapeId { get; set; } = string.Empty;
+
+        public string? PartNumber { get; set; }
 
         public override string Kind => "COMPONENT";
     }
@@ -96,24 +105,22 @@ namespace PipingAgent.Core.Build
         /// Tra cứu kích thước ưu tiên catalog (ASME B16.5 / B16.10) kèm dự phòng Catalog.ComponentDims.
         /// </summary>
         public static void AddExtras(this BuildPlan plan, PipingModel model, BuildOptions options, EquipmentLibrary? library, double defaultSectionSize = 300, PipeCatalog? catalog = null, string? standard = null)
+            => AddExtras(plan, model, options, library, defaultSectionSize, catalog, standard, null, null, null);
+
+        public static void AddExtras(this BuildPlan plan, PipingModel model, BuildOptions options, EquipmentLibrary? library, double defaultSectionSize, PipeCatalog? catalog, string? standard, PmsLibrary? pms, ConventionProfile? profile = null, ShapeLibrary? shapes = null)
         {
             if (plan == null) throw new ArgumentNullException(nameof(plan));
             if (model == null) throw new ArgumentNullException(nameof(model));
 
+            EnrichTopologyItemsFromPms(plan, pms, profile);
+
+            ResolveStackedSegmentIds(model.Components, plan.Pipes);
             foreach (var c in model.Components)
             {
                 // Co uốn (bend) hoặc cút (elbow) đã được tạo thành ElbowItem trong plan.Elbows; không tạo ComponentItem trùng lặp làm tách đứt ống
                 if (string.Equals(c.Type, "bend", StringComparison.OrdinalIgnoreCase) || string.Equals(c.Type, "elbow", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
-                }
-                if (string.IsNullOrEmpty(c.SegmentId) && c.Position != default)
-                {
-                    var nearestPipe = plan.Pipes.OrderBy(p => DistanceToPipe(p, c.Position)).FirstOrDefault(p => DistanceToPipe(p, c.Position) < Math.Max(c.Dn * 2, 100));
-                    if (nearestPipe != null)
-                    {
-                        c.SegmentId = nearestPipe.IrId;
-                    }
                 }
 
                 if (string.IsNullOrEmpty(c.SegmentId) || c.Dn <= 0)
@@ -145,9 +152,9 @@ namespace PipingAgent.Core.Build
                 var length = c.Length > 0 ? c.Length : resolvedOd * 1.5;
                 var layerKind = c.Type switch
                 {
-                    "flange" or "flange_blind" => "FLANGE",
+                    "flange" or "flange_blind" or "spectacle_blind" => "FLANGE",
                     "instrument" or "instrument_gauge" => "INSTRUMENT",
-                    "olet" or "plug" or "tube_plug" or "cap" or "bulkhead_union" or "union" or "connector" => "FITTING",
+                    "olet" or "plug" or "tube_plug" or "cap" or "bulkhead_union" or "union" or "connector" or "nipple" => "FITTING",
                     var t when t.StartsWith("reducer", StringComparison.OrdinalIgnoreCase) => "FITTING",
                     _ => "VALVE"
                 };
@@ -155,6 +162,9 @@ namespace PipingAgent.Core.Build
                 {
                     IrId = c.Id,
                     LineTag = pipe.LineTag,
+                    PipingSpec = (c.Attributes != null && c.Attributes.TryGetValue("spec", out var specAttr) && !string.IsNullOrWhiteSpace(specAttr.Value))
+                        ? specAttr.Value
+                        : pipe.PipingSpec,
                     Dn = c.Dn,
                     Od = resolvedOd,
                     Layer = BuildPlan.LayerName(options.LayerPattern, pipe.LineTag, layerKind, c.Dn),
@@ -165,7 +175,18 @@ namespace PipingAgent.Core.Build
                     Tag = c.Tag,
                     SourceHandles = c.Prov?.Sources.ToList() ?? new List<string>(),
                 };
-                Describe(item, c, pipe, plan, catalog, standard);
+                if (ShouldUsePmsResolver(item, c, pms))
+                {
+                    DescribeWithPmsResolver(item, c, pipe, plan, catalog, standard, pms, profile, shapes);
+                }
+                else
+                {
+                    Describe(item, c, pipe, plan, catalog, standard);
+                    if (string.IsNullOrEmpty(item.CatalogStandard))
+                    {
+                        item.CatalogStandard = standard ?? profile?.FittingStandard ?? string.Empty;
+                    }
+                }
                 if (c.Type.StartsWith("reducer", StringComparison.OrdinalIgnoreCase))
                 {
                     var dup = plan.Components.FirstOrDefault(p => p.Type.StartsWith("reducer", StringComparison.OrdinalIgnoreCase) && p.Position.DistanceTo(item.Position) < 60);
@@ -180,6 +201,17 @@ namespace PipingAgent.Core.Build
                         {
                             foreach (var kv in item.Dims) dup.Dims[kv.Key] = kv.Value;
                         }
+                        if (item.Type == "reducer_eccentric")
+                        {
+                            dup.Type = "reducer_eccentric";
+                            dup.Subtype = "eccentric";
+                            if (item.Dims.TryGetValue("OFFSET", out var offMerged)) dup.Dims["OFFSET"] = offMerged;
+                            if (item.Dims.TryGetValue("FLAT_SIDE", out var fsMerged)) dup.Dims["FLAT_SIDE"] = fsMerged;
+                            if (item.Dims.TryGetValue("OFFSET", out var offCheck) && offCheck > 0)
+                            {
+                                SplitShiftedEccentricPipe(plan, pipe, dup, offCheck);
+                            }
+                        }
                         continue;
                     }
                 }
@@ -189,19 +221,7 @@ namespace PipingAgent.Core.Build
                     SplitPipe(plan, pipe, item);
                     if (item.Type == "reducer_eccentric" && item.Dims.TryGetValue("OFFSET", out var offVal) && offVal > 0 && pipe != null)
                     {
-                        var axis = item.Axis.LengthSquared > 1e-12 ? item.Axis.Normalized() : Vector3.UnitX;
-                        var flatMode = item.Dims.TryGetValue("FLAT_SIDE", out var fsm) ? fsm : 1.0;
-                        var flatDir = BuildPorts.EccentricFlatDirection(axis, flatMode);
-                        var shiftedEnd = item.Position + flatDir * offVal;
-                        var shiftedPipe = plan.Pipes.FirstOrDefault(p => p != pipe &&
-                            (p.Start.DistanceTo(shiftedEnd) <= item.Length * 0.65 + 5.0 || p.End.DistanceTo(shiftedEnd) <= item.Length * 0.65 + 5.0));
-                        if (shiftedPipe != null)
-                        {
-                            var savedPos = item.Position;
-                            item.Position = shiftedEnd;
-                            SplitPipe(plan, shiftedPipe, item);
-                            item.Position = savedPos;
-                        }
+                        SplitShiftedEccentricPipe(plan, pipe, item, offVal);
                     }
                 }
             }
@@ -552,7 +572,14 @@ namespace PipingAgent.Core.Build
                     item.Dims["STEM_OD"] = Math.Max(8.0, item.Od * 0.7);
                     item.Dims["HEX_OD"] = Math.Max(item.Od * 1.4, 14.0);
                     if (fromDefault) item.Length = 35.0;
-                    if (c.Attributes != null && c.Attributes.TryGetValue("branch", out var bdInst)) item.BranchDirection = ParseVector(bdInst.Value);
+                    if (c.Attributes != null && c.Attributes.TryGetValue("branch", out var bdInst))
+                    {
+                        item.BranchDirection = ParseVector(bdInst.Value);
+                        if (item.BranchDirection.HasValue && pipe.Dn > c.Dn)
+                        {
+                            item.OverlapsPipe = true;
+                        }
+                    }
                     break;
                 }
 
@@ -665,7 +692,11 @@ namespace PipingAgent.Core.Build
                 case "spectacle_blind":
                 {
                     item.Type = "spectacle_blind";
-                    item.Subtype = "sandwich";
+                    var descSb = Attr("description")?.ToUpperInvariant() ?? string.Empty;
+                    var isBlindPlate = string.Equals(Attr("subtype"), "blind", StringComparison.OrdinalIgnoreCase)
+                        || descSb.Contains("CLOSED")
+                        || (descSb.Contains("BLIND") && !descSb.Contains("SPECTACLE") && !descSb.Contains("SPACER"));
+                    item.Subtype = isBlindPlate ? "blind" : "sandwich";
                     var flgStd = standard ?? "ASME-B16.5";
                     var catFlg = catalog?.Fitting(flgStd, "FLG_SO", c.Dn);
                     var dVal = catFlg.HasValue && catFlg.Value.Found && catFlg.Value.Value.Dims.TryGetValue("OD", out var od) ? od : (item.Od * 1.8);
@@ -693,6 +724,15 @@ namespace PipingAgent.Core.Build
                     break;
                 }
 
+                case "nipple":
+                {
+                    item.Type = "nipple";
+                    item.Subtype = "threaded_or_sw";
+                    item.Dims["BODY_OD"] = item.Od;
+                    if (fromDefault) item.Length = Math.Max(50.0, c.Dn * 1.5);
+                    break;
+                }
+
                 case "expansion_joint":
                 {
                     item.Type = "expansion_joint";
@@ -702,6 +742,239 @@ namespace PipingAgent.Core.Build
                     break;
                 }
             }
+        }
+
+        private static bool ShouldUsePmsResolver(ComponentItem item, Component c, PmsLibrary? pms)
+        {
+            if (pms != null && !string.IsNullOrWhiteSpace(item.PipingSpec)) return true;
+            if (c.Attributes == null) return false;
+            return c.Attributes.ContainsKey("rating")
+                || c.Attributes.ContainsKey("end_connection")
+                || c.Attributes.ContainsKey("shape_id")
+                || c.Attributes.ContainsKey("spec");
+        }
+
+        private static void EnrichTopologyItemsFromPms(BuildPlan plan, PmsLibrary? pms, ConventionProfile? profile)
+        {
+            var seenWarnings = new HashSet<string>(plan.Warnings, StringComparer.Ordinal);
+            void WarnOnce(string? w)
+            {
+                if (!string.IsNullOrWhiteSpace(w) && seenWarnings.Add(w!)) plan.Warnings.Add(w!);
+            }
+
+            foreach (var p in plan.Pipes)
+            {
+                if (pms != null && !string.IsNullOrWhiteSpace(p.PipingSpec))
+                {
+                    var res = pms.Resolve(p.PipingSpec, "pipe", p.Dn, null);
+                    if (res.Found)
+                    {
+                        p.CatalogStandard = res.CatalogStandard ?? profile?.PipeStandard ?? "ASME-B36.10";
+                        p.Schedule = res.Schedule ?? string.Empty;
+                        p.EndConnection = res.EndConnection ?? string.Empty;
+                        p.Rating = res.Rating ?? string.Empty;
+                    }
+                    else
+                    {
+                        p.CatalogStandard = profile?.PipeStandard ?? "ASME-B36.10";
+                        WarnOnce(res.Reason);
+                    }
+                }
+                else if (string.IsNullOrEmpty(p.CatalogStandard))
+                {
+                    p.CatalogStandard = profile?.PipeStandard ?? "ASME-B36.10";
+                }
+            }
+
+            foreach (var e in plan.Elbows)
+            {
+                if (pms != null && !string.IsNullOrWhiteSpace(e.PipingSpec))
+                {
+                    var res = pms.Resolve(e.PipingSpec, "elbow", e.Dn, null);
+                    if (res.Found)
+                    {
+                        e.CatalogStandard = res.CatalogStandard ?? profile?.FittingStandard ?? "ASME-B16.9";
+                        e.Schedule = res.Schedule ?? string.Empty;
+                        e.EndConnection = res.EndConnection ?? string.Empty;
+                        e.Rating = res.Rating ?? string.Empty;
+                    }
+                    else
+                    {
+                        e.CatalogStandard = profile?.FittingStandard ?? "ASME-B16.9";
+                        WarnOnce(res.Reason);
+                    }
+                }
+                else if (string.IsNullOrEmpty(e.CatalogStandard))
+                {
+                    e.CatalogStandard = profile?.FittingStandard ?? "ASME-B16.9";
+                }
+            }
+
+            foreach (var t in plan.Tees)
+            {
+                if (pms != null && !string.IsNullOrWhiteSpace(t.PipingSpec))
+                {
+                    var res = pms.Resolve(t.PipingSpec, "tee", t.Dn, null);
+                    if (res.Found)
+                    {
+                        t.CatalogStandard = res.CatalogStandard ?? profile?.FittingStandard ?? "ASME-B16.9";
+                        t.Schedule = res.Schedule ?? string.Empty;
+                        t.EndConnection = res.EndConnection ?? string.Empty;
+                        t.Rating = res.Rating ?? string.Empty;
+                    }
+                    else
+                    {
+                        t.CatalogStandard = profile?.FittingStandard ?? "ASME-B16.9";
+                        WarnOnce(res.Reason);
+                    }
+                }
+                else if (string.IsNullOrEmpty(t.CatalogStandard))
+                {
+                    t.CatalogStandard = profile?.FittingStandard ?? "ASME-B16.9";
+                }
+            }
+        }
+
+        private static void DescribeWithPmsResolver(
+            ComponentItem item,
+            Component c,
+            PipeItem pipe,
+            BuildPlan plan,
+            PipeCatalog? catalog,
+            string? standard,
+            PmsLibrary? pms,
+            ConventionProfile? profile,
+            ShapeLibrary? shapes)
+        {
+            string Attr(string key) => c.Attributes != null && c.Attributes.TryGetValue(key, out var a) ? a.Value ?? string.Empty : string.Empty;
+
+            // Giữ nguyên các hình thái chuyên biệt dựa trên thuộc tính đồ thị (côn lệch tâm, olet, góc xả áp, khí cụ nhánh)
+            if (c.Type.StartsWith("reducer", StringComparison.OrdinalIgnoreCase)
+                || c.Type == "olet"
+                || c.Type == "instrument"
+                || c.Type == "instrument_gauge"
+                || (c.Type == "valve_relief" && string.Equals(Attr("subtype"), "angle", StringComparison.OrdinalIgnoreCase)))
+            {
+                var pmsSpecial = (!string.IsNullOrWhiteSpace(item.PipingSpec) && pms != null)
+                    ? pms.Resolve(item.PipingSpec, c.Type, c.Dn, new PmsQueryHints { Description = Attr("description") })
+                    : null;
+                var effStd = pmsSpecial?.Found == true && !string.IsNullOrWhiteSpace(pmsSpecial.CatalogStandard)
+                    ? pmsSpecial.CatalogStandard!
+                    : standard;
+                Describe(item, c, pipe, plan, catalog, effStd);
+                if (pmsSpecial?.Found == true)
+                {
+                    item.CatalogStandard = pmsSpecial.CatalogStandard ?? effStd ?? string.Empty;
+                    item.Rating = pmsSpecial.Rating ?? string.Empty;
+                    item.Schedule = pmsSpecial.Schedule ?? string.Empty;
+                    item.EndConnection = pmsSpecial.EndConnection ?? string.Empty;
+                }
+                else
+                {
+                    item.CatalogStandard = effStd ?? string.Empty;
+                    if (pmsSpecial != null && !string.IsNullOrWhiteSpace(pmsSpecial.Reason) && !plan.Warnings.Contains(pmsSpecial.Reason!))
+                    {
+                        plan.Warnings.Add(pmsSpecial.Reason!);
+                    }
+                }
+                return;
+            }
+
+            var lengthBy = c.Attributes != null && c.Attributes.TryGetValue("length", out var lb) ? lb.By : "default";
+            var fromDefault = lengthBy == "default" || string.IsNullOrEmpty(lengthBy);
+            int.TryParse(Attr("dn2"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var dn2);
+            if (dn2 == 0 && int.TryParse(Attr("dn_small"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var ds)) dn2 = ds;
+
+            var req = new ComponentResolveRequest
+            {
+                ComponentType = c.Type,
+                PipingSpec = item.PipingSpec,
+                Dn = c.Dn,
+                Dn2 = dn2 > 0 ? dn2 : (int?)null,
+                LineTag = pipe.LineTag,
+                Tag = c.Tag,
+                PipeOdHint = item.Od,
+                OverrideLength = !fromDefault && c.Length > 0 ? c.Length : (double?)null,
+                PreserveExplicitLength = !fromDefault && c.Length > 0,
+                OverrideSubtype = string.IsNullOrWhiteSpace(Attr("subtype")) ? null : Attr("subtype"),
+                OverrideStandard = string.IsNullOrWhiteSpace(Attr("standard")) ? null : Attr("standard"),
+                OverrideRating = string.IsNullOrWhiteSpace(Attr("rating")) ? null : Attr("rating"),
+                OverrideSchedule = string.IsNullOrWhiteSpace(Attr("schedule")) ? null : Attr("schedule"),
+                OverrideEndConnection = string.IsNullOrWhiteSpace(Attr("end_connection")) ? null : Attr("end_connection"),
+                OverrideShapeId = string.IsNullOrWhiteSpace(Attr("shape_id")) ? null : Attr("shape_id"),
+                ExplicitPartNumber = string.IsNullOrWhiteSpace(Attr("part_number")) ? null : Attr("part_number"),
+                Description = Attr("description"),
+            };
+
+            var resolved = ComponentSpecResolver.Resolve(req, pms, catalog, profile, shapes);
+            item.Type = resolved.ComponentType;
+            item.Subtype = resolved.Subtype;
+            item.CatalogStandard = resolved.CatalogStandard;
+            item.Rating = resolved.Rating;
+            item.Schedule = resolved.Schedule;
+            item.EndConnection = resolved.EndConnection;
+            item.Operator = resolved.Operator;
+            item.ShapeId = resolved.ShapeId;
+            item.PartNumber = resolved.PartNumber;
+            item.OverlapsPipe = resolved.OverlapsPipe;
+            if (resolved.Od > 0) item.Od = resolved.Od;
+            if (resolved.Length > 0 && (fromDefault || item.Length <= 0)) item.Length = resolved.Length;
+            foreach (var kv in resolved.Dims) item.Dims[kv.Key] = kv.Value;
+
+            if (c.Attributes != null && c.Attributes.TryGetValue("branch", out var bd))
+            {
+                item.BranchDirection = ParseVector(bd.Value);
+            }
+
+            foreach (var w in resolved.Warnings)
+            {
+                if (!plan.Warnings.Contains(w)) plan.Warnings.Add(w);
+            }
+        }
+
+        /// <summary>Gán SegmentId cho cấu kiện chưa có đoạn, lan truyền từ lân cận theo chuỗi xếp ngoài đầu hở.</summary>
+        private static void ResolveStackedSegmentIds(IReadOnlyList<Component> components, IReadOnlyList<PipeItem> pipes)
+        {
+            if (pipes.Count == 0) return;
+            foreach (var c in components)
+            {
+                if (string.Equals(c.Type, "bend", StringComparison.OrdinalIgnoreCase) || string.Equals(c.Type, "elbow", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.IsNullOrEmpty(c.SegmentId) || c.Position == default) continue;
+                var nearestPipe = pipes.OrderBy(p => DistanceToPipe(p, c.Position)).FirstOrDefault(p => DistanceToPipe(p, c.Position) < Math.Max(c.Dn * 2, 100));
+                if (nearestPipe != null) c.SegmentId = nearestPipe.IrId;
+            }
+
+            var changed = true;
+            while (changed)
+            {
+                changed = false;
+                foreach (var c in components)
+                {
+                    if (!string.IsNullOrEmpty(c.SegmentId) || c.Position == default) continue;
+                    var neighbor = components
+                        .Where(other => !string.IsNullOrEmpty(other.SegmentId) && other.Position != default)
+                        .OrderBy(other => other.Position.DistanceTo(c.Position))
+                        .FirstOrDefault(other => other.Position.DistanceTo(c.Position) <= other.Length * 0.6 + Math.Max(c.Length, 50.0) + 60.0);
+                    if (neighbor == null) continue;
+                    c.SegmentId = neighbor.SegmentId;
+                    changed = true;
+                }
+            }
+        }
+
+        private static void SplitShiftedEccentricPipe(BuildPlan plan, PipeItem? hostPipe, ComponentItem item, double offVal)
+        {
+            var axis = item.Axis.LengthSquared > 1e-12 ? item.Axis.Normalized() : Vector3.UnitX;
+            var flatMode = item.Dims.TryGetValue("FLAT_SIDE", out var fsm) ? fsm : 1.0;
+            var flatDir = BuildPorts.EccentricFlatDirection(axis, flatMode);
+            var shiftedEnd = item.Position + flatDir * offVal;
+            var shiftedPipe = plan.Pipes.FirstOrDefault(p => p != hostPipe &&
+                (p.Start.DistanceTo(shiftedEnd) <= item.Length * 0.65 + 5.0 || p.End.DistanceTo(shiftedEnd) <= item.Length * 0.65 + 5.0));
+            if (shiftedPipe == null) return;
+            var savedPos = item.Position;
+            item.Position = shiftedEnd;
+            SplitPipe(plan, shiftedPipe, item);
+            item.Position = savedPos;
         }
 
         private static Vector3? ParseVector(string? text)
@@ -789,6 +1062,11 @@ namespace PipingAgent.Core.Build
         {
             IrId = id,
             LineTag = p.LineTag,
+            PipingSpec = p.PipingSpec,
+            CatalogStandard = p.CatalogStandard,
+            Rating = p.Rating,
+            Schedule = p.Schedule,
+            EndConnection = p.EndConnection,
             Dn = p.Dn,
             Od = p.Od,
             Layer = p.Layer,

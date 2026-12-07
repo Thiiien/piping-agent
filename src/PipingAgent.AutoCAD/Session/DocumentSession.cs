@@ -62,28 +62,58 @@ namespace PipingAgent.AutoCAD.Session
 
         private PipeCatalog? _projectCatalog;
 
-        /// <summary>Danh mục ống cho bản vẽ, bao gồm cả tầng thư mục 'catalogs/' riêng của dự án nếu có (ADR-16).</summary>
+        /// <summary>Danh mục ống cho bản vẽ, bao gồm cả tầng thư mục riêng của dự án cạnh file .dwg (ADR-16 &amp; ADR-0056).</summary>
         public PipeCatalog GetCatalog()
         {
             if (_projectCatalog != null) return _projectCatalog;
 
-            var baseCatalog = PluginApp.Sessions?.Catalog;
-            var dwgDir = !string.IsNullOrEmpty(Document.Name) ? System.IO.Path.GetDirectoryName(Document.Name) : null;
-            if (!string.IsNullOrEmpty(dwgDir))
+            if (!string.IsNullOrEmpty(Document.Name))
             {
-                var projDir = System.IO.Path.Combine(dwgDir, "catalogs");
-                if (System.IO.Directory.Exists(projDir))
-                {
-                    _projectCatalog = CatalogFiles.LoadLayers(
-                        ProfileStore.CatalogDirectory,
-                        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PipingAgent", "catalogs"),
-                        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PipingAgent", "catalogs"),
-                        projDir);
-                    return _projectCatalog;
-                }
+                _projectCatalog = LibraryLayers.LoadCatalog(ProfileStore.PluginDirectory, Document.Name);
+                return _projectCatalog;
             }
 
-            return baseCatalog ?? new PipeCatalog();
+            return PluginApp.Sessions?.Catalog ?? LibraryLayers.LoadCatalog(ProfileStore.PluginDirectory);
+        }
+
+        private PipingAgent.Core.Pms.PmsLibrary? _projectPms;
+
+        /// <summary>Dữ liệu PMS cho bản vẽ, bao gồm tầng thư mục 'pms/' riêng của dự án nếu có (ADR-0055 &amp; ADR-0056).</summary>
+        public PipingAgent.Core.Pms.PmsLibrary GetPms()
+        {
+            if (_projectPms != null) return _projectPms;
+
+            if (!string.IsNullOrEmpty(Document.Name))
+            {
+                _projectPms = LibraryLayers.LoadPms(ProfileStore.PluginDirectory, Document.Name);
+                return _projectPms;
+            }
+
+            return PluginApp.Sessions?.Pms ?? LibraryLayers.LoadPms(ProfileStore.PluginDirectory);
+        }
+
+        private PipingAgent.Core.Shapes.ShapeLibrary? _projectShapes;
+
+        /// <summary>Kho Shape Recipe cho bản vẽ, bao gồm tầng thư mục 'shapes/' riêng của dự án nếu có (ADR-0055 &amp; ADR-0056).</summary>
+        public PipingAgent.Core.Shapes.ShapeLibrary GetShapes()
+        {
+            if (_projectShapes != null) return _projectShapes;
+
+            if (!string.IsNullOrEmpty(Document.Name))
+            {
+                _projectShapes = LibraryLayers.LoadShapes(ProfileStore.PluginDirectory, Document.Name);
+                return _projectShapes;
+            }
+
+            return PluginApp.Sessions?.Shapes ?? LibraryLayers.LoadShapes(ProfileStore.PluginDirectory);
+        }
+
+        /// <summary>Xóa cache Catalog/PMS/Shape của bản vẽ hiện tại để nạp lại từ đĩa.</summary>
+        public void InvalidateLibraries()
+        {
+            _projectCatalog = null;
+            _projectPms = null;
+            _projectShapes = null;
         }
 
         public IReadOnlyList<SourceEntity>? LastEntities { get; set; }
@@ -315,7 +345,7 @@ namespace PipingAgent.AutoCAD.Session
             using (doc.LockDocument())
             using (var tr = doc.TransactionManager.StartTransaction())
             {
-                var builder = new PipingAgent.AutoCAD.Builder.AcadBuilder(doc.Database, tr, ScaleToMm);
+                var builder = new PipingAgent.AutoCAD.Builder.AcadBuilder(doc.Database, tr, ScaleToMm, GetShapes());
                 var stats = builder.Build(plan, options);
                 PipingAgent.AutoCAD.Commands.BuildCommand.PresentAs3D(doc.Database, tr, doc.Editor);
                 tr.Commit();
@@ -349,6 +379,7 @@ namespace PipingAgent.AutoCAD.Session
             Point3d? maxPt = null;
             ObjectId[] targetIds = Array.Empty<ObjectId>();
             bool hasSolid3d = false;
+            var updateWarnings = new List<string>();
 
             try
             {
@@ -382,6 +413,10 @@ namespace PipingAgent.AutoCAD.Session
 
                     void AttachXData(DBObject obj)
                     {
+                        using (var existing = obj.GetXDataForApplication("PIPING_AGENT"))
+                        {
+                            if (existing != null) return;
+                        }
                         var rb = new ResultBuffer(
                             new TypedValue((int)DxfCode.ExtendedDataRegAppName, "PIPING_AGENT"),
                             new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"PROPOSAL:{proposal.ProposalId}")
@@ -448,9 +483,10 @@ namespace PipingAgent.AutoCAD.Session
                         return false;
                     }
 
-                    void AttachComponentMetadata(DBObject obj, MutationOp op, string kind, string subtype, int dn, string standard, string rating, string mode)
+                    void AttachComponentMetadata(DBObject obj, MutationOp op, string kind, string subtype, int dn, string standard, string rating, string mode, string? spec = null, string? schedule = null, string? endConn = null, string? shapeId = null, int? dn2 = null, double? lengthMm = null)
                     {
-                        var rb = new ResultBuffer(
+                        var values = new List<TypedValue>
+                        {
                             new TypedValue((int)DxfCode.ExtendedDataRegAppName, "PIPING_AGENT"),
                             new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"PROPOSAL:{proposal.ProposalId}"),
                             new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"KIND:{kind}"),
@@ -458,10 +494,19 @@ namespace PipingAgent.AutoCAD.Session
                             new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"DN:{dn}"),
                             new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"STANDARD:{standard}"),
                             new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"RATING:{rating}"),
-                            new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"MODE:{mode}")
-                        );
-                        obj.XData = rb;
+                            new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"MODE:{mode}"),
+                        };
+                        if (!string.IsNullOrWhiteSpace(spec)) values.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"SPEC:{spec}"));
+                        if (!string.IsNullOrWhiteSpace(schedule)) values.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"SCHEDULE:{schedule}"));
+                        if (!string.IsNullOrWhiteSpace(endConn)) values.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"END_CONN:{endConn}"));
+                        if (!string.IsNullOrWhiteSpace(shapeId)) values.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"SHAPE_ID:{shapeId}"));
+                        if (dn2.HasValue && dn2.Value > 0) values.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"DN2:{dn2.Value}"));
+                        if (lengthMm.HasValue && lengthMm.Value > 0) values.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"LENGTH:{lengthMm.Value.ToString("0.###", CultureInfo.InvariantCulture)}"));
+                        if (!string.IsNullOrWhiteSpace(op.Tag)) values.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"TAG:{op.Tag}"));
+                        obj.XData = new ResultBuffer(values.ToArray());
                     }
+
+                    var renderer3d = new PipingAgent.AutoCAD.Builder.AcadComponentRenderer(db, tr, btr, 1.0);
 
                     ObjectId EnsureComponentBlock(string blockName, Action<BlockTableRecord> buildGeometry)
                     {
@@ -508,50 +553,77 @@ namespace PipingAgent.AutoCAD.Session
 
                     void Build3dFlange(Point3d startPt, int dn, string subtype, string std, string rating, string layer, MutationOp op)
                     {
-                        var cat = GetCatalog();
-                        var lookup = cat.Fitting(std, subtype, dn);
-                        double od = 229.0;
-                        double tf = 23.9;
-                        double totalL = 76.0;
-                        if (lookup.Found)
-                        {
-                            if (lookup.Value.Dims.TryGetValue("OD", out var vOd)) od = vOd;
-                            if (lookup.Value.Dims.TryGetValue("tf", out var vTf)) tf = vTf;
-                            if (lookup.Value.Dims.TryGetValue("L", out var vL)) totalL = vL;
-                        }
-                        double pipeR = GetPipeOuterRadius(dn, Profile?.PipeStandard ?? "ASME-B36.10");
-                        var axis = ParseOpDirection(op.Direction);
+                        Build3dUnifiedComponent(startPt, "flange", dn, null, subtype, std, rating, layer, op);
+                    }
 
-                        var disc = new Solid3d();
-                        disc.CreateFrustum(tf, od / 2.0, od / 2.0, od / 2.0);
-                        disc.TransformBy(AlignVector(startPt + axis * (tf / 2.0), axis));
-                        disc.Layer = layer;
-
-                        if (subtype.Equals("FLG_WN", StringComparison.OrdinalIgnoreCase) && totalL > tf)
+                    void Build3dUnifiedComponent(Point3d startPt, string componentType, int dn, int? dn2, string? subtype, string? std, string? rating, string layer, MutationOp op)
+                    {
+                        var resolved = ComponentSpecResolver.Resolve(new ComponentResolveRequest
                         {
-                            var hub = new Solid3d();
-                            var hubLen = totalL - tf;
-                            hub.CreateFrustum(hubLen, od * 0.35, od * 0.35, pipeR);
-                            hub.TransformBy(AlignVector(startPt + axis * (tf + hubLen / 2.0), axis));
-                            try { disc.BooleanOperation(BooleanOperationType.BoolUnite, hub); hub.Dispose(); } catch { }
-                        }
+                            ComponentType = componentType,
+                            PipingSpec = op.Spec,
+                            Dn = dn,
+                            Dn2 = dn2 ?? op.Dn2,
+                            LineTag = op.Tag,
+                            Tag = op.Tag,
+                            OverrideSubtype = subtype,
+                            OverrideStandard = std,
+                            OverrideRating = rating,
+                            OverrideSchedule = op.Schedule,
+                            OverrideEndConnection = op.EndConnection,
+                            OverrideShapeId = op.ShapeId,
+                            OverrideLength = op.LengthMm,
+                            PreserveExplicitLength = op.LengthMm.HasValue && op.LengthMm.Value > 0,
+                            OverrideDims = op.OverrideDims,
+                            AngleDeg = op.AngleDeg,
+                        }, GetPms(), GetCatalog(), Profile, GetShapes());
 
-                        if (!subtype.Equals("FLG_BL", StringComparison.OrdinalIgnoreCase))
+                        foreach (var w in resolved.Warnings)
                         {
-                            try
-                            {
-                                using (var bore = new Solid3d())
-                                {
-                                    bore.CreateFrustum(totalL + 20.0, pipeR, pipeR, pipeR);
-                                    bore.TransformBy(AlignVector(startPt + axis * (totalL / 2.0), axis));
-                                    disc.BooleanOperation(BooleanOperationType.BoolSubtract, bore);
-                                }
-                            }
-                            catch { }
+                            if (!updateWarnings.Contains(w)) updateWarnings.Add(w);
                         }
 
-                        AttachComponentMetadata(disc, op, "flange", subtype, dn, std, rating, "3D");
-                        RegisterCreated(disc, op);
+                        var axisVec = ParseOpDirection(op.Direction);
+                        var axisCore = new PipingAgent.Core.Geometry.Vector3(axisVec.X, axisVec.Y, axisVec.Z);
+                        var centerPt = startPt + axisVec * (resolved.Length / 2.0);
+                        var item = new ComponentItem
+                        {
+                            IrId = op.Tag ?? $"{componentType}-{dn}",
+                            LineTag = op.Tag ?? string.Empty,
+                            PipingSpec = resolved.PipingSpec,
+                            CatalogStandard = resolved.CatalogStandard,
+                            Rating = resolved.Rating,
+                            Schedule = resolved.Schedule,
+                            EndConnection = resolved.EndConnection,
+                            Operator = resolved.Operator,
+                            ShapeId = resolved.ShapeId,
+                            PartNumber = resolved.PartNumber,
+                            Dn = resolved.Dn,
+                            Od = resolved.Od,
+                            Layer = layer,
+                            Position = new Point3(centerPt.X, centerPt.Y, centerPt.Z),
+                            Axis = axisCore,
+                            Length = resolved.Length,
+                            Type = resolved.ComponentType,
+                            Subtype = resolved.Subtype,
+                            Tag = op.Tag,
+                            OverlapsPipe = resolved.OverlapsPipe,
+                        };
+                        foreach (var kv in resolved.Dims) item.Dims[kv.Key] = kv.Value;
+
+                        var planTmp = new BuildPlan();
+                        planTmp.Components.Add(item);
+                        BuildPorts.Compute(planTmp);
+
+                        var bp = ComponentBlueprintBuilder.Build(item, GetShapes());
+                        EnsureLayer(layer);
+                        var ltLocal = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
+                        var layerId = ltLocal[layer];
+                        var br = renderer3d.InsertBlueprint(bp, layerId, item, appendToSpace: false);
+                        renderer3d.SyncAttributes(br, item);
+                        AttachComponentMetadata(br, op, resolved.ComponentType, resolved.Subtype, resolved.Dn, resolved.CatalogStandard, resolved.Rating, "3D",
+                            resolved.PipingSpec, resolved.Schedule, resolved.EndConnection, resolved.ShapeId, dn2 ?? op.Dn2, resolved.Length);
+                        RegisterCreated(br, op);
                     }
 
                     void Build2dFlangeBlock(Point3d startPt, int dn, string subtype, string std, string rating, string layer, MutationOp op)
@@ -619,47 +691,68 @@ namespace PipingAgent.AutoCAD.Session
 
                     void Build3dElbow(Point3d startPt, int dn, double angle, string subtype, string std, string layer, MutationOp op)
                     {
-                        var cat = GetCatalog();
-                        var lookup = cat.Fitting(std, subtype, dn);
-                        double r = (angle == 45 ? 64.0 : 152.0);
-                        if (lookup.Found)
+                        var resolved = ComponentSpecResolver.Resolve(new ComponentResolveRequest
                         {
-                            if (lookup.Value.Dims.TryGetValue("A", out var vA)) r = vA;
-                            else if (lookup.Value.Dims.TryGetValue("B", out var vB)) r = vB;
+                            ComponentType = "elbow",
+                            PipingSpec = op.Spec,
+                            Dn = dn,
+                            LineTag = op.Tag,
+                            Tag = op.Tag,
+                            OverrideSubtype = subtype,
+                            OverrideStandard = std,
+                            OverrideRating = op.Rating,
+                            OverrideSchedule = op.Schedule,
+                            OverrideEndConnection = op.EndConnection,
+                            AngleDeg = angle,
+                        }, GetPms(), GetCatalog(), Profile, GetShapes());
+                        foreach (var w in resolved.Warnings)
+                        {
+                            if (!updateWarnings.Contains(w)) updateWarnings.Add(w);
                         }
-                        double pipeR = GetPipeOuterRadius(dn, Profile?.PipeStandard ?? "ASME-B36.10");
 
+                        var r = resolved.Dims.TryGetValue("A", out var vA) ? vA : (angle == 45 ? 64.0 : 152.0);
                         var dirIn = ParseOpDirection(op.Direction);
                         var helper = Math.Abs(dirIn.Z) < 0.9 ? Vector3d.ZAxis : Vector3d.YAxis;
                         var side = helper.CrossProduct(dirIn).GetNormal();
                         var normal = dirIn.CrossProduct(side).GetNormal();
-                        var center = startPt + side * r;
-                        var sweepAngle = angle * Math.PI / 180.0;
+                        var tanLen = r * Math.Tan(angle * Math.PI / 360.0);
+                        var corner = startPt + dirIn * tanLen;
+                        var dirOut = dirIn.TransformBy(Matrix3d.Rotation(angle * Math.PI / 180.0, normal, Point3d.Origin)).GetNormal();
+                        var tanB = corner + dirOut * tanLen;
+                        var arcCenter = startPt + side * r;
 
-                        Solid3d? elbowSolid = null;
-                        try
+                        var elbowItem = new ElbowItem
                         {
-                            using (var circle = new Circle(startPt, dirIn, pipeR))
-                            using (var curves = new DBObjectCollection { circle })
-                            using (var regions = Region.CreateFromCurves(curves))
-                            {
-                                if (regions.Count > 0)
-                                {
-                                    var region = (Region)regions[0];
-                                    elbowSolid = new Solid3d();
-                                    elbowSolid.CreateRevolvedSolid(region, center, normal, sweepAngle, 0, new RevolveOptions());
-                                    region.Dispose();
-                                }
-                            }
-                        }
-                        catch { }
+                            IrId = op.Tag ?? $"ELBOW-{dn}",
+                            LineTag = op.Tag ?? string.Empty,
+                            PipingSpec = resolved.PipingSpec,
+                            CatalogStandard = resolved.CatalogStandard,
+                            Rating = resolved.Rating,
+                            Schedule = resolved.Schedule,
+                            EndConnection = resolved.EndConnection,
+                            Dn = resolved.Dn,
+                            Od = resolved.Od,
+                            Layer = layer,
+                            Corner = new Point3(corner.X, corner.Y, corner.Z),
+                            TangentA = new Point3(startPt.X, startPt.Y, startPt.Z),
+                            TangentB = new Point3(tanB.X, tanB.Y, tanB.Z),
+                            ArcCenter = new Point3(arcCenter.X, arcCenter.Y, arcCenter.Z),
+                            Radius = r,
+                            AngleDeg = angle,
+                            Normal = new PipingAgent.Core.Geometry.Vector3(normal.X, normal.Y, normal.Z),
+                        };
+                        var planTmp = new BuildPlan();
+                        planTmp.Elbows.Add(elbowItem);
+                        BuildPorts.Compute(planTmp);
 
-                        if (elbowSolid != null)
-                        {
-                            elbowSolid.Layer = layer;
-                            AttachComponentMetadata(elbowSolid, op, "elbow", subtype, dn, std, "", "3D");
-                            RegisterCreated(elbowSolid, op);
-                        }
+                        var bp = ComponentBlueprintBuilder.BuildElbow(elbowItem);
+                        EnsureLayer(layer);
+                        var ltLocal = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
+                        var br = renderer3d.InsertBlueprint(bp, ltLocal[layer], elbowItem, appendToSpace: false);
+                        renderer3d.SyncAttributes(br, elbowItem);
+                        AttachComponentMetadata(br, op, "elbow", resolved.Subtype, resolved.Dn, resolved.CatalogStandard, resolved.Rating, "3D",
+                            resolved.PipingSpec, resolved.Schedule, resolved.EndConnection, resolved.ShapeId, null, r);
+                        RegisterCreated(br, op);
                     }
 
                     void Build2dElbowBlock(Point3d startPt, int dn, double angle, string subtype, string std, string layer, MutationOp op)
@@ -718,37 +811,65 @@ namespace PipingAgent.AutoCAD.Session
 
                     void Build3dTee(Point3d startPt, int dn, int branchDn, string subtype, string std, string layer, MutationOp op)
                     {
-                        var cat = GetCatalog();
-                        var lookup = cat.Fitting(std, subtype, dn);
-                        double c = 105.0;
-                        double m = 105.0;
-                        if (lookup.Found)
+                        var effBranchDn = branchDn > 0 ? branchDn : (op.Dn2 ?? dn);
+                        var resolved = ComponentSpecResolver.Resolve(new ComponentResolveRequest
                         {
-                            if (lookup.Value.Dims.TryGetValue("C", out var vC)) c = vC;
-                            if (lookup.Value.Dims.TryGetValue("M", out var vM)) m = vM;
-                        }
-                        double pipeR = GetPipeOuterRadius(dn, Profile?.PipeStandard ?? "ASME-B36.10");
-
-                        var center = new Point3d(startPt.X, startPt.Y, startPt.Z);
-                        double runLen = c * 2.0;
-                        double branchLen = m;
-
-                        var run = new Solid3d();
-                        run.CreateFrustum(runLen, pipeR, pipeR, pipeR);
-                        run.TransformBy(Matrix3d.Rotation(Math.PI / 2.0, Vector3d.YAxis, Point3d.Origin));
-                        run.TransformBy(Matrix3d.Displacement(center - Point3d.Origin));
-                        run.Layer = layer;
-
-                        using (var branch = new Solid3d())
+                            ComponentType = "tee",
+                            PipingSpec = op.Spec,
+                            Dn = dn,
+                            Dn2 = effBranchDn,
+                            LineTag = op.Tag,
+                            Tag = op.Tag,
+                            OverrideSubtype = subtype,
+                            OverrideStandard = std,
+                            OverrideRating = op.Rating,
+                            OverrideSchedule = op.Schedule,
+                            OverrideEndConnection = op.EndConnection,
+                        }, GetPms(), GetCatalog(), Profile, GetShapes());
+                        foreach (var w in resolved.Warnings)
                         {
-                            branch.CreateFrustum(branchLen, pipeR, pipeR, pipeR);
-                            branch.TransformBy(Matrix3d.Rotation(Math.PI / 2.0, -Vector3d.XAxis, Point3d.Origin));
-                            branch.TransformBy(Matrix3d.Displacement(new Vector3d(center.X, center.Y + branchLen / 2.0, center.Z)));
-                            try { run.BooleanOperation(BooleanOperationType.BoolUnite, branch); } catch { }
+                            if (!updateWarnings.Contains(w)) updateWarnings.Add(w);
                         }
 
-                        AttachComponentMetadata(run, op, "tee", subtype, dn, std, "", "3D");
-                        RegisterCreated(run, op);
+                        var c = resolved.Dims.TryGetValue("C", out var vC) ? vC : 105.0;
+                        var m = resolved.Dims.TryGetValue("M", out var vM) ? vM : c;
+                        var runAxis = ParseOpDirection(op.Direction);
+                        var helper = Math.Abs(runAxis.Z) < 0.9 ? Vector3d.ZAxis : Vector3d.XAxis;
+                        var branchDir = helper.CrossProduct(runAxis).GetNormal();
+                        var branchOd = resolved.Od2 ?? resolved.Od;
+
+                        var teeItem = new TeeItem
+                        {
+                            IrId = op.Tag ?? $"TEE-{dn}x{effBranchDn}",
+                            LineTag = op.Tag ?? string.Empty,
+                            PipingSpec = resolved.PipingSpec,
+                            CatalogStandard = resolved.CatalogStandard,
+                            Rating = resolved.Rating,
+                            Schedule = resolved.Schedule,
+                            EndConnection = resolved.EndConnection,
+                            Dn = resolved.Dn,
+                            Od = resolved.Od,
+                            BranchDn = effBranchDn,
+                            BranchOd = branchOd,
+                            Layer = layer,
+                            Center = new Point3(startPt.X, startPt.Y, startPt.Z),
+                            RunAxis = new PipingAgent.Core.Geometry.Vector3(runAxis.X, runAxis.Y, runAxis.Z),
+                            CenterToRun = c,
+                            BranchDirection = new PipingAgent.Core.Geometry.Vector3(branchDir.X, branchDir.Y, branchDir.Z),
+                            CenterToBranch = m,
+                        };
+                        var planTmp = new BuildPlan();
+                        planTmp.Tees.Add(teeItem);
+                        BuildPorts.Compute(planTmp);
+
+                        var bp = ComponentBlueprintBuilder.BuildTee(teeItem);
+                        EnsureLayer(layer);
+                        var ltLocal = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
+                        var br = renderer3d.InsertBlueprint(bp, ltLocal[layer], teeItem, appendToSpace: false);
+                        renderer3d.SyncAttributes(br, teeItem);
+                        AttachComponentMetadata(br, op, "tee", resolved.Subtype, resolved.Dn, resolved.CatalogStandard, resolved.Rating, "3D",
+                            resolved.PipingSpec, resolved.Schedule, resolved.EndConnection, resolved.ShapeId, effBranchDn, c * 2.0);
+                        RegisterCreated(br, op);
                     }
 
                     void Build2dTeeBlock(Point3d startPt, int dn, int branchDn, string subtype, string std, string layer, MutationOp op)
@@ -807,62 +928,21 @@ namespace PipingAgent.AutoCAD.Session
 
                     void Build3dValve(Point3d startPt, int dn, string subtype, string std, string rating, string layer, MutationOp op)
                     {
-                        var cat = GetCatalog();
-                        var lookup = cat.Fitting(std, subtype, dn);
-                        double fToF = ComponentDims.ValveFaceToFace(subtype, dn) ?? 229.0;
-                        if (lookup.Found)
-                        {
-                            if (lookup.Value.Dims.TryGetValue("L", out var vL)) fToF = vL;
-                            else if (lookup.Value.Dims.TryGetValue("F-F", out var vF)) fToF = vF;
-                        }
-                        double pipeR = GetPipeOuterRadius(dn, Profile?.PipeStandard ?? "ASME-B36.10");
-                        double valveHalfH = Math.Max(pipeR * 1.3, 40.0);
+                        var valveType = NormalizeInteractiveValveType(subtype, op.ComponentType);
+                        Build3dUnifiedComponent(startPt, valveType, dn, null, null, std, rating, layer, op);
+                    }
 
-                        var axis = ParseOpDirection(op.Direction);
-                        var helper = Math.Abs(axis.Z) < 0.9 ? Vector3d.ZAxis : Vector3d.XAxis;
-                        var side = helper.CrossProduct(axis).GetNormal();
-                        var up = axis.CrossProduct(side).GetNormal();
-
-                        var center = startPt + axis * (fToF / 2.0);
-                        var valveBody = new Solid3d();
-                        valveBody.CreateFrustum(fToF, pipeR * 1.2, pipeR * 1.2, pipeR * 1.2);
-                        valveBody.TransformBy(AlignVector(center, axis));
-                        valveBody.Layer = layer;
-
-                        // Hai bích đầu van (Flanged valve end flanges)
-                        double flgD = pipeR * 2.0 * 1.8;
-                        double flgT = Math.Min(pipeR * 0.25, fToF / 4.0);
-                        using (var flgA = new Solid3d())
-                        {
-                            flgA.CreateFrustum(flgT, flgD / 2.0, flgD / 2.0, flgD / 2.0);
-                            flgA.TransformBy(AlignVector(center - axis * ((fToF - flgT) / 2.0), axis));
-                            try { valveBody.BooleanOperation(BooleanOperationType.BoolUnite, flgA); } catch { }
-                        }
-                        using (var flgB = new Solid3d())
-                        {
-                            flgB.CreateFrustum(flgT, flgD / 2.0, flgD / 2.0, flgD / 2.0);
-                            flgB.TransformBy(AlignVector(center + axis * ((fToF - flgT) / 2.0), axis));
-                            try { valveBody.BooleanOperation(BooleanOperationType.BoolUnite, flgB); } catch { }
-                        }
-
-                        double bonnetH = valveHalfH * 1.5;
-                        using (var bonnet = new Solid3d())
-                        {
-                            bonnet.CreateFrustum(bonnetH, pipeR * 0.7, pipeR * 0.7, pipeR * 0.7);
-                            bonnet.TransformBy(AlignVector(center + up * (pipeR * 1.2 * 0.6 + bonnetH / 2.0), up));
-                            try { valveBody.BooleanOperation(BooleanOperationType.BoolUnite, bonnet); } catch { }
-                        }
-
-                        double wheelR = Math.Max(pipeR * 1.3, 40.0);
-                        using (var wheel = new Solid3d())
-                        {
-                            wheel.CreateFrustum(10.0, wheelR, wheelR, wheelR);
-                            wheel.TransformBy(AlignVector(center + up * (pipeR * 1.2 * 0.6 + bonnetH + 5.0), up));
-                            try { valveBody.BooleanOperation(BooleanOperationType.BoolUnite, wheel); } catch { }
-                        }
-
-                        AttachComponentMetadata(valveBody, op, "valve", subtype, dn, std, rating, "3D");
-                        RegisterCreated(valveBody, op);
+                    string NormalizeInteractiveValveType(string? subtype, string? compType)
+                    {
+                        var s = (subtype ?? compType ?? "valve_gate").Trim().ToLowerInvariant();
+                        if (s.Contains("butterfly")) return "valve_butterfly";
+                        if (s.Contains("globe")) return "valve_globe";
+                        if (s.Contains("check")) return "valve_check";
+                        if (s.Contains("tube") && s.Contains("ball")) return "tube_ball_valve";
+                        if (s.Contains("ball")) return "valve_ball";
+                        if (s.Contains("relief")) return "valve_relief";
+                        if (s.Contains("needle")) return "valve_needle";
+                        return "valve_gate";
                     }
 
                     void Build2dValveBlock(Point3d startPt, int dn, string subtype, string std, string rating, string layer, MutationOp op)
@@ -929,43 +1009,8 @@ namespace PipingAgent.AutoCAD.Session
 
                     void Build3dReducer(Point3d startPt, int dn, int dn2, string subtype, string std, string layer, MutationOp op)
                     {
-                        var cat = GetCatalog();
-                        int dnLarge = Math.Max(dn, dn2 > 0 ? dn2 : dn);
-                        int dnSmall = Math.Min(dn, dn2 > 0 ? dn2 : (int)Math.Round(dn * 0.7));
-                        if (dnSmall <= 0 || dnSmall == dnLarge) dnSmall = (int)Math.Round(dnLarge * 0.7);
-
-                        var pipeStd = Profile?.PipeStandard ?? "ASME-B36.10";
-                        double rLarge = GetPipeOuterRadius(dnLarge, pipeStd);
-                        double rSmall = GetPipeOuterRadius(dnSmall, pipeStd);
-
-                        double len = 100.0;
-                        var lookup = cat.FittingDim(std, "RED", dnLarge, "H", dnSmall);
-                        if (lookup.Found) len = lookup.Value;
-                        else
-                        {
-                            var h = ComponentDims.ConcentricReducerLength(dnLarge);
-                            len = h ?? Math.Round(dnLarge * 0.75 + 50.0);
-                        }
-                        if (op.LengthMm.HasValue && op.LengthMm.Value > 0) len = op.LengthMm.Value;
-
-                        var axis = ParseOpDirection(op.Direction);
-                        var center = startPt + axis * (len / 2.0);
-
-                        var solid = new Solid3d();
-                        if (rLarge >= rSmall)
-                        {
-                            solid.CreateFrustum(len, rLarge, rLarge, rSmall);
-                            solid.TransformBy(AlignVector(center, axis));
-                        }
-                        else
-                        {
-                            solid.CreateFrustum(len, rSmall, rSmall, rLarge);
-                            solid.TransformBy(Matrix3d.Rotation(Math.PI, Vector3d.XAxis, Point3d.Origin));
-                            solid.TransformBy(AlignVector(center, axis));
-                        }
-                        solid.Layer = layer;
-                        AttachComponentMetadata(solid, op, "reducer", subtype, dnLarge, std, op.Rating ?? "STD", "3D");
-                        RegisterCreated(solid, op);
+                        var redType = subtype.IndexOf("ECC", StringComparison.OrdinalIgnoreCase) >= 0 ? "reducer_eccentric" : "reducer_concentric";
+                        Build3dUnifiedComponent(startPt, redType, dn, dn2 > 0 ? dn2 : op.Dn2, subtype, std, op.Rating, layer, op);
                     }
 
                     void Build2dReducerBlock(Point3d startPt, int dn, int dn2, string subtype, string std, string layer, MutationOp op)
@@ -1157,32 +1202,47 @@ namespace PipingAgent.AutoCAD.Session
 
                                 if (string.Equals(op.Mode, "3D", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    var vec = endPt - startPt;
-                                    double actualLength = vec.Length;
-                                    if (actualLength < 1e-4) actualLength = length;
-
-                                    var solid = new Solid3d();
-                                    solid.CreateFrustum(actualLength, outerRadius, outerRadius, outerRadius);
-
-                                    var midPt = new Point3d((startPt.X + endPt.X) / 2.0, (startPt.Y + endPt.Y) / 2.0, (startPt.Z + endPt.Z) / 2.0);
-                                    var dirVec = (endPt - startPt).GetNormal();
-                                    var zAxis = Vector3d.ZAxis;
-                                    if (!dirVec.IsEqualTo(zAxis))
+                                    var resolvedPipe = ComponentSpecResolver.Resolve(new ComponentResolveRequest
                                     {
-                                        if (dirVec.IsEqualTo(-zAxis))
-                                        {
-                                            solid.TransformBy(Matrix3d.Rotation(Math.PI, Vector3d.XAxis, Point3d.Origin));
-                                        }
-                                        else
-                                        {
-                                            var rotAxis = zAxis.CrossProduct(dirVec).GetNormal();
-                                            double angle = zAxis.GetAngleTo(dirVec);
-                                            solid.TransformBy(Matrix3d.Rotation(angle, rotAxis, Point3d.Origin));
-                                        }
+                                        ComponentType = "pipe",
+                                        PipingSpec = op.Spec,
+                                        Dn = dn,
+                                        LineTag = tag,
+                                        Tag = tag,
+                                        OverrideStandard = op.Standard,
+                                        OverrideSchedule = op.Schedule,
+                                        OverrideEndConnection = op.EndConnection,
+                                    }, GetPms(), GetCatalog(), Profile, GetShapes());
+                                    foreach (var w in resolvedPipe.Warnings)
+                                    {
+                                        if (!updateWarnings.Contains(w)) updateWarnings.Add(w);
                                     }
-                                    solid.TransformBy(Matrix3d.Displacement(midPt - Point3d.Origin));
-                                    solid.Layer = layer;
-                                    RegisterCreated(solid, op);
+
+                                    var pipeItem = new PipeItem
+                                    {
+                                        IrId = tag,
+                                        LineTag = tag,
+                                        PipingSpec = resolvedPipe.PipingSpec,
+                                        CatalogStandard = resolvedPipe.PipeStandard,
+                                        Schedule = resolvedPipe.Schedule,
+                                        EndConnection = resolvedPipe.EndConnection,
+                                        Dn = dn,
+                                        Od = resolvedPipe.Od > 0 ? resolvedPipe.Od : outerRadius * 2.0,
+                                        Layer = layer,
+                                        Start = new Point3(startPt.X, startPt.Y, startPt.Z),
+                                        End = new Point3(endPt.X, endPt.Y, endPt.Z),
+                                    };
+                                    var planTmp = new BuildPlan();
+                                    planTmp.Pipes.Add(pipeItem);
+                                    BuildPorts.Compute(planTmp);
+
+                                    var bp = ComponentBlueprintBuilder.BuildPipe(pipeItem);
+                                    var ltLocal = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
+                                    var br = renderer3d.InsertBlueprint(bp, ltLocal[layer], pipeItem, appendToSpace: false);
+                                    renderer3d.SyncAttributes(br, pipeItem);
+                                    AttachComponentMetadata(br, op, "pipe", "pipe", dn, pipeItem.CatalogStandard, resolvedPipe.Rating, "3D",
+                                        resolvedPipe.PipingSpec, resolvedPipe.Schedule, resolvedPipe.EndConnection, "builtin:pipe", null, pipeItem.Length);
+                                    RegisterCreated(br, op);
                                 }
                                 else
                                 {
@@ -1396,6 +1456,11 @@ namespace PipingAgent.AutoCAD.Session
                                 int dn = op.Dn ?? 100;
                                 string std = op.Standard ?? "ASME-B16.10";
                                 string rating = op.Rating ?? "150";
+                                string? spec = op.Spec;
+                                string? schedule = op.Schedule;
+                                string? endConn = op.EndConnection;
+                                string? shapeId = op.ShapeId;
+                                int? dn2 = op.Dn2;
                                 string layer = ent.Layer;
                                 Point3d pos = Point3d.Origin;
 
@@ -1412,8 +1477,13 @@ namespace PipingAgent.AutoCAD.Session
                                             if (str.StartsWith("KIND:")) kind = str.Substring(5).ToLowerInvariant();
                                             else if (str.StartsWith("SUBTYPE:")) subtype = str.Substring(8);
                                             else if (str.StartsWith("DN:") && int.TryParse(str.Substring(3), out var dVal)) dn = dVal;
-                                            else if (str.StartsWith("STANDARD:")) std = str.Substring(9);
-                                            else if (str.StartsWith("RATING:")) rating = str.Substring(7);
+                                            else if (str.StartsWith("STANDARD:") && string.IsNullOrWhiteSpace(op.Standard)) std = str.Substring(9);
+                                            else if (str.StartsWith("RATING:") && string.IsNullOrWhiteSpace(op.Rating)) rating = str.Substring(7);
+                                            else if (str.StartsWith("SPEC:") && string.IsNullOrWhiteSpace(spec)) spec = str.Substring(5);
+                                            else if (str.StartsWith("SCHEDULE:") && string.IsNullOrWhiteSpace(schedule)) schedule = str.Substring(9);
+                                            else if (str.StartsWith("END_CONN:") && string.IsNullOrWhiteSpace(endConn)) endConn = str.Substring(9);
+                                            else if (str.StartsWith("SHAPE_ID:") && string.IsNullOrWhiteSpace(shapeId)) shapeId = str.Substring(9);
+                                            else if (str.StartsWith("DN2:") && !dn2.HasValue && int.TryParse(str.Substring(4), out var d2Val)) dn2 = d2Val;
                                         }
                                     }
                                     else
@@ -1436,9 +1506,14 @@ namespace PipingAgent.AutoCAD.Session
 
                                 op.Mode = "3D";
                                 op.Dn = dn;
+                                op.Dn2 = dn2;
                                 op.Subtype = subtype;
                                 op.Standard = std;
                                 op.Rating = rating;
+                                op.Spec = spec;
+                                op.Schedule = schedule;
+                                op.EndConnection = endConn;
+                                op.ShapeId = shapeId;
                                 op.X = pos.X;
                                 op.Y = pos.Y;
                                 op.Z = pos.Z;
@@ -1454,15 +1529,242 @@ namespace PipingAgent.AutoCAD.Session
                                 }
                                 else if (kind == "tee" || kind == "add_tee")
                                 {
-                                    Build3dTee(pos, dn, dn, subtype, std, layer, op);
+                                    Build3dTee(pos, dn, dn2 ?? dn, subtype, std, layer, op);
                                 }
-                                else if (kind == "reducer" || kind == "add_reducer")
+                                else if (kind == "reducer" || kind == "add_reducer" || kind.StartsWith("reducer", StringComparison.Ordinal))
                                 {
-                                    Build3dReducer(pos, dn, 0, subtype, std, layer, op);
+                                    Build3dReducer(pos, dn, dn2 ?? 0, subtype, std, layer, op);
                                 }
                                 else
                                 {
                                     Build3dValve(pos, dn, subtype, std, rating, layer, op);
+                                }
+
+                                hasSolid3d = true;
+                                break;
+                            }
+
+                            case MutationOpKind.UpdateComponent:
+                            {
+                                ObjectId targetId = ObjectId.Null;
+                                var handleStr = op.TargetHandle ?? op.Handle;
+                                if (!string.IsNullOrEmpty(handleStr) && long.TryParse(handleStr, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hVal))
+                                {
+                                    db.TryGetObjectId(new Handle(hVal), out targetId);
+                                }
+
+                                if (targetId.IsNull)
+                                {
+                                    try
+                                    {
+                                        var sel = doc.Editor.SelectImplied();
+                                        if (sel.Status == PromptStatus.OK && sel.Value.Count > 0)
+                                        {
+                                            targetId = sel.Value[0].ObjectId;
+                                        }
+                                    }
+                                    catch { }
+                                }
+
+                                if (targetId.IsNull)
+                                {
+                                    return (false, "Không tìm thấy Component Block nào để cập nhật. Hãy chọn Block trên AutoCAD hoặc truyền handle.");
+                                }
+
+                                var ent = (Entity)tr.GetObject(targetId, OpenMode.ForWrite);
+                                if (!(ent is BlockReference blk))
+                                {
+                                    return (false, "Đối tượng được chọn không phải là BlockReference (Component Block).");
+                                }
+
+                                string kind = "valve_gate";
+                                string? subtype = null;
+                                int oldDn = 100;
+                                int? oldDn2 = null;
+                                string? oldSpec = null;
+                                string? oldStd = null;
+                                string? oldRating = null;
+                                string? oldSchedule = null;
+                                string? oldEndConn = null;
+                                string? oldShapeId = null;
+                                string? oldTag = null;
+                                double oldLength = 0;
+
+                                using (var xdata = blk.GetXDataForApplication("PIPING_AGENT"))
+                                {
+                                    if (xdata != null)
+                                    {
+                                        foreach (var tv in xdata.AsArray())
+                                        {
+                                            if (!(tv.Value is string str)) continue;
+                                            if (str.StartsWith("KIND:")) kind = str.Substring(5).ToLowerInvariant();
+                                            else if (str.StartsWith("SUBTYPE:")) subtype = str.Substring(8);
+                                            else if (str.StartsWith("DN:") && int.TryParse(str.Substring(3), out var dv)) oldDn = dv;
+                                            else if (str.StartsWith("DN2:") && int.TryParse(str.Substring(4), out var d2v)) oldDn2 = d2v;
+                                            else if (str.StartsWith("SPEC:")) oldSpec = str.Substring(5);
+                                            else if (str.StartsWith("STANDARD:")) oldStd = str.Substring(9);
+                                            else if (str.StartsWith("RATING:")) oldRating = str.Substring(7);
+                                            else if (str.StartsWith("SCHEDULE:")) oldSchedule = str.Substring(9);
+                                            else if (str.StartsWith("END_CONN:")) oldEndConn = str.Substring(9);
+                                            else if (str.StartsWith("SHAPE_ID:")) oldShapeId = str.Substring(9);
+                                            else if (str.StartsWith("TAG:")) oldTag = str.Substring(4);
+                                            else if (str.StartsWith("LENGTH:") && double.TryParse(str.Substring(7), NumberStyles.Float, CultureInfo.InvariantCulture, out var lv)) oldLength = lv;
+                                        }
+                                    }
+                                }
+
+                                foreach (ObjectId attId in blk.AttributeCollection)
+                                {
+                                    if (tr.GetObject(attId, OpenMode.ForRead) is AttributeReference att)
+                                    {
+                                        if (att.Tag == "SPEC" && string.IsNullOrWhiteSpace(oldSpec)) oldSpec = att.TextString;
+                                        else if (att.Tag == "STANDARD" && string.IsNullOrWhiteSpace(oldStd)) oldStd = att.TextString;
+                                        else if (att.Tag == "RATING" && string.IsNullOrWhiteSpace(oldRating)) oldRating = att.TextString;
+                                        else if (att.Tag == "SCHEDULE" && string.IsNullOrWhiteSpace(oldSchedule)) oldSchedule = att.TextString;
+                                        else if (att.Tag == "END_CONN" && string.IsNullOrWhiteSpace(oldEndConn)) oldEndConn = att.TextString;
+                                        else if (att.Tag == "DN" && oldDn == 100 && int.TryParse(att.TextString, out var adn) && adn > 0) oldDn = adn;
+                                        else if (att.Tag == "LENGTH" && oldLength <= 0 && double.TryParse(att.TextString, NumberStyles.Float, CultureInfo.InvariantCulture, out var alen)) oldLength = alen;
+                                        else if (att.Tag == "TAG" && string.IsNullOrWhiteSpace(oldTag)) oldTag = att.TextString;
+                                    }
+                                }
+
+                                var newType = !string.IsNullOrWhiteSpace(op.ComponentType) ? op.ComponentType! : kind;
+                                var newSpec = !string.IsNullOrWhiteSpace(op.Spec) ? op.Spec : oldSpec;
+                                var newDn = op.Dn.HasValue && op.Dn.Value > 0 ? op.Dn.Value : oldDn;
+                                var newDn2 = op.Dn2 ?? oldDn2;
+                                var specChanged = !string.IsNullOrWhiteSpace(op.Spec) && !string.Equals(op.Spec, oldSpec, StringComparison.OrdinalIgnoreCase);
+
+                                var resolved = ComponentSpecResolver.Resolve(new ComponentResolveRequest
+                                {
+                                    ComponentType = newType,
+                                    PipingSpec = newSpec,
+                                    Dn = newDn,
+                                    Dn2 = newDn2,
+                                    LineTag = op.Tag ?? oldTag,
+                                    Tag = op.Tag ?? oldTag,
+                                    OverrideSubtype = !string.IsNullOrWhiteSpace(op.Subtype) ? op.Subtype : (specChanged ? null : subtype),
+                                    OverrideStandard = !string.IsNullOrWhiteSpace(op.Standard) ? op.Standard : (specChanged ? null : oldStd),
+                                    OverrideRating = !string.IsNullOrWhiteSpace(op.Rating) ? op.Rating : (specChanged ? null : oldRating),
+                                    OverrideSchedule = !string.IsNullOrWhiteSpace(op.Schedule) ? op.Schedule : (specChanged ? null : oldSchedule),
+                                    OverrideEndConnection = !string.IsNullOrWhiteSpace(op.EndConnection) ? op.EndConnection : (specChanged ? null : oldEndConn),
+                                    OverrideShapeId = !string.IsNullOrWhiteSpace(op.ShapeId) ? op.ShapeId : (specChanged ? null : oldShapeId),
+                                    OverrideLength = op.LengthMm,
+                                    PreserveExplicitLength = op.LengthMm.HasValue && op.LengthMm.Value > 0,
+                                    OverrideDims = op.OverrideDims,
+                                    AngleDeg = op.AngleDeg,
+                                }, GetPms(), GetCatalog(), Profile, GetShapes());
+
+                                foreach (var w in resolved.Warnings)
+                                {
+                                    if (!updateWarnings.Contains(w)) updateWarnings.Add(w);
+                                }
+
+                                var xf = blk.BlockTransform;
+                                var worldOrigin = Point3d.Origin.TransformBy(xf);
+                                var worldX = Vector3d.XAxis.TransformBy(xf).GetNormal();
+                                var worldY = Vector3d.YAxis.TransformBy(xf).GetNormal();
+                                var worldZ = Vector3d.ZAxis.TransformBy(xf).GetNormal();
+
+                                var updatedItem = new ComponentItem
+                                {
+                                    IrId = oldTag ?? blk.Handle.ToString(),
+                                    LineTag = oldTag ?? string.Empty,
+                                    PipingSpec = resolved.PipingSpec,
+                                    CatalogStandard = resolved.CatalogStandard,
+                                    Rating = resolved.Rating,
+                                    Schedule = resolved.Schedule,
+                                    EndConnection = resolved.EndConnection,
+                                    Operator = resolved.Operator,
+                                    ShapeId = resolved.ShapeId,
+                                    PartNumber = resolved.PartNumber,
+                                    Dn = resolved.Dn,
+                                    Od = resolved.Od,
+                                    Layer = blk.Layer,
+                                    Position = new Point3(worldOrigin.X, worldOrigin.Y, worldOrigin.Z),
+                                    Axis = new PipingAgent.Core.Geometry.Vector3(worldX.X, worldX.Y, worldX.Z),
+                                    BranchDirection = new PipingAgent.Core.Geometry.Vector3(worldZ.X, worldZ.Y, worldZ.Z),
+                                    Length = resolved.Length,
+                                    Type = resolved.ComponentType,
+                                    Subtype = resolved.Subtype,
+                                    Tag = op.Tag ?? oldTag,
+                                    OverlapsPipe = resolved.OverlapsPipe,
+                                };
+                                foreach (var kv in resolved.Dims) updatedItem.Dims[kv.Key] = kv.Value;
+
+                                var planTmp = new BuildPlan();
+                                planTmp.Components.Add(updatedItem);
+                                BuildPorts.Compute(planTmp);
+
+                                var bp = ComponentBlueprintBuilder.Build(updatedItem, GetShapes());
+                                bp.WorldOrigin = updatedItem.Position;
+                                bp.WorldX = new PipingAgent.Core.Geometry.Vector3(worldX.X, worldX.Y, worldX.Z);
+                                bp.WorldY = new PipingAgent.Core.Geometry.Vector3(worldY.X, worldY.Y, worldY.Z);
+                                bp.WorldZ = new PipingAgent.Core.Geometry.Vector3(worldZ.X, worldZ.Y, worldZ.Z);
+
+                                var newBtrId = renderer3d.EnsureBlueprintBlock(bp, updatedItem);
+                                blk.BlockTableRecord = newBtrId;
+                                blk.BlockTransform = renderer3d.WorldTransform(bp);
+                                renderer3d.SyncAttributes(blk, updatedItem);
+                                AttachComponentMetadata(blk, op, resolved.ComponentType, resolved.Subtype, resolved.Dn, resolved.CatalogStandard, resolved.Rating, "3D",
+                                    resolved.PipingSpec, resolved.Schedule, resolved.EndConnection, resolved.ShapeId, newDn2, resolved.Length);
+                                modifiedEntities.Add((blk, op));
+
+                                // Kiểm tra cổng lân cận khi chiều dài hoặc DN thay đổi (Q13)
+                                if (oldLength > 0 && (Math.Abs(resolved.Length - oldLength) > 0.5 || resolved.Dn != oldDn))
+                                {
+                                    var deltaHalf = (resolved.Length - oldLength) * 0.5;
+                                    var oldPortA = worldOrigin - worldX * (oldLength * 0.5);
+                                    var oldPortB = worldOrigin + worldX * (oldLength * 0.5);
+                                    var tol = 10.0;
+                                    var adjacentHits = 0;
+
+                                    foreach (ObjectId entId in btr)
+                                    {
+                                        if (entId == blk.ObjectId || entId.IsErased) continue;
+                                        if (tr.GetObject(entId, OpenMode.ForRead) is Entity adjEnt)
+                                        {
+                                            if (adjEnt is Autodesk.AutoCAD.DatabaseServices.Line adjLine)
+                                            {
+                                                var nearA = adjLine.StartPoint.DistanceTo(oldPortA) <= tol || adjLine.EndPoint.DistanceTo(oldPortA) <= tol;
+                                                var nearB = adjLine.StartPoint.DistanceTo(oldPortB) <= tol || adjLine.EndPoint.DistanceTo(oldPortB) <= tol;
+                                                if (nearA || nearB)
+                                                {
+                                                    adjacentHits++;
+                                                    if (op.AutoAdjustAdjacentPipes == true && resolved.Dn == oldDn)
+                                                    {
+                                                        adjLine.UpgradeOpen();
+                                                        if (adjLine.StartPoint.DistanceTo(oldPortA) <= tol) adjLine.StartPoint -= worldX * deltaHalf;
+                                                        else if (adjLine.EndPoint.DistanceTo(oldPortA) <= tol) adjLine.EndPoint -= worldX * deltaHalf;
+                                                        else if (adjLine.StartPoint.DistanceTo(oldPortB) <= tol) adjLine.StartPoint += worldX * deltaHalf;
+                                                        else if (adjLine.EndPoint.DistanceTo(oldPortB) <= tol) adjLine.EndPoint += worldX * deltaHalf;
+                                                        modifiedEntities.Add((adjLine, op));
+                                                    }
+                                                }
+                                            }
+                                            else if (adjEnt is BlockReference adjBlk && adjBlk.Name.StartsWith("PA_3D_PIPE", StringComparison.OrdinalIgnoreCase))
+                                            {
+                                                try
+                                                {
+                                                    var ext = adjBlk.GeometricExtents;
+                                                    var nearA = ext.MinPoint.DistanceTo(oldPortA) <= tol + resolved.Od || ext.MaxPoint.DistanceTo(oldPortA) <= tol + resolved.Od;
+                                                    var nearB = ext.MinPoint.DistanceTo(oldPortB) <= tol + resolved.Od || ext.MaxPoint.DistanceTo(oldPortB) <= tol + resolved.Od;
+                                                    if (nearA || nearB) adjacentHits++;
+                                                }
+                                                catch { }
+                                            }
+                                        }
+                                    }
+
+                                    if (resolved.Dn != oldDn)
+                                    {
+                                        updateWarnings.Add($"Cảnh báo Port: DN thay đổi ({oldDn} → {resolved.Dn}), cần kiểm tra lệch cỡ với tuyến lân cận.");
+                                    }
+                                    else if (Math.Abs(resolved.Length - oldLength) > 0.5 && op.AutoAdjustAdjacentPipes != true && adjacentHits > 0)
+                                    {
+                                        var diff = resolved.Length - oldLength;
+                                        var kindMsg = diff > 0 ? $"đâm xuyên {diff:0.#}mm" : $"hở khe {Math.Abs(diff):0.#}mm";
+                                        updateWarnings.Add($"Cảnh báo Port: chiều dài đổi {oldLength:0.#}mm → {resolved.Length:0.#}mm ({kindMsg} với {adjacentHits} đối tượng kề bên).");
+                                    }
                                 }
 
                                 hasSolid3d = true;
@@ -1526,12 +1828,7 @@ namespace PipingAgent.AutoCAD.Session
                                 {
                                     if (!TryInsertProjectBlock(op.Subtype, startPt, layer, op) && !TryInsertProjectBlock(tag, startPt, layer, op))
                                     {
-                                        var envSolid = new Solid3d();
-                                        envSolid.CreateFrustum(compLen, pipeR * 1.1, pipeR * 1.1, pipeR * 1.1);
-                                        envSolid.TransformBy(Matrix3d.Rotation(Math.PI / 2.0, Vector3d.YAxis, Point3d.Origin));
-                                        envSolid.TransformBy(Matrix3d.Displacement(new Vector3d(startX + compLen / 2.0, startY, startZ)));
-                                        envSolid.Layer = layer;
-                                        RegisterCreated(envSolid, op);
+                                        Build3dUnifiedComponent(startPt, op.ComponentType ?? "component", dn, op.Dn2, op.Subtype, op.Standard, op.Rating, layer, op);
                                     }
                                 }
                                 else
@@ -1579,12 +1876,12 @@ namespace PipingAgent.AutoCAD.Session
                                     return (false, $"[Kiểm toán L3 thất bại]: Layer đối tượng ({line.Layer}) không khớp layer yêu cầu ({expectedLayer}). Đã hủy giao dịch.");
                                 }
                             }
-                            else if (ent is Solid3d solid)
+                            else if (ent is Solid3d || ent is BlockReference)
                             {
                                 var expectedLayer = op.TargetLayer ?? "PA_PIPE";
-                                if (!string.Equals(solid.Layer, expectedLayer, StringComparison.OrdinalIgnoreCase))
+                                if (!string.Equals(ent.Layer, expectedLayer, StringComparison.OrdinalIgnoreCase))
                                 {
-                                    return (false, $"[Kiểm toán L3 thất bại]: Layer khối 3D ({solid.Layer}) không khớp layer yêu cầu ({expectedLayer}). Đã hủy giao dịch.");
+                                    return (false, $"[Kiểm toán L3 thất bại]: Layer khối 3D ({ent.Layer}) không khớp layer yêu cầu ({expectedLayer}). Đã hủy giao dịch.");
                                 }
                             }
                         }
@@ -1726,12 +2023,14 @@ namespace PipingAgent.AutoCAD.Session
                         evidence.BoundingBoxMax = new double[] { maxPt.Value.X, maxPt.Value.Y, maxPt.Value.Z };
                     }
 
-                    evidence.VerificationSummary = $"L2: {createdEntities.Count} thực thể mới, {modifiedEntities.Count} thực thể sửa đổi. L3: 100% khớp Layer & Hình học.";
+                    evidence.VerificationSummary = $"L2: {createdEntities.Count} thực thể mới, {modifiedEntities.Count} thực thể sửa đổi. L3: 100% khớp Layer & Hình học."
+                        + (updateWarnings.Count > 0 ? " Cảnh báo: " + string.Join("; ", updateWarnings) : string.Empty);
                     proposal.Evidence = evidence;
 
                     createdCount = createdEntities.Count;
                     modifiedCount = modifiedEntities.Count;
-                    hasSolid3d = createdEntities.Any(c => c.Entity is Solid3d);
+                    hasSolid3d = createdEntities.Any(c => c.Entity is Solid3d || string.Equals(c.SourceOp.Mode, "3D", StringComparison.OrdinalIgnoreCase))
+                        || modifiedEntities.Any(m => string.Equals(m.SourceOp.Mode, "3D", StringComparison.OrdinalIgnoreCase));
 
                     // Thu thập danh sách ObjectId trực tiếp trước khi commit
                     targetIds = createdEntities.Select(c => c.Entity.ObjectId)
@@ -1819,7 +2118,8 @@ namespace PipingAgent.AutoCAD.Session
                     }
                 });
 
-                return (true, $"Đã áp dụng thành công {proposal.Operations.Count} thao tác. 🎯 Đã zoom vào đối tượng và chọn (Select) trên AutoCAD (bấm ESC để bỏ chọn). [Kiểm định L2/L3]: {createdCount} thực thể mới, {modifiedCount} thực thể sửa đổi, 100% đạt chuẩn Layer & Hình học.");
+                var warnSuffix = updateWarnings.Count > 0 ? $" ⚠ Cảnh báo: {string.Join(" | ", updateWarnings)}" : string.Empty;
+                return (true, $"Đã áp dụng thành công {proposal.Operations.Count} thao tác. 🎯 Đã zoom vào đối tượng và chọn (Select) trên AutoCAD (bấm ESC để bỏ chọn). [Kiểm định L2/L3]: {createdCount} thực thể mới, {modifiedCount} thực thể sửa đổi, 100% đạt chuẩn Layer & Hình học.{warnSuffix}");
             }
             catch (Exception ex)
             {

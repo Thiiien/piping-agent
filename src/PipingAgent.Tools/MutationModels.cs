@@ -20,6 +20,7 @@ namespace PipingAgent.Tools
         public const string AddValve = "add_valve";
         public const string AddComponent = "add_component";
         public const string UpgradeTo3D = "upgrade_to_3d";
+        public const string UpdateComponent = "update_component";
     }
 
     /// <summary>
@@ -100,6 +101,18 @@ namespace PipingAgent.Tools
         public string? Rating { get; set; }
 
         public double? AngleDeg { get; set; }
+
+        public string? Spec { get; set; }
+
+        public string? EndConnection { get; set; }
+
+        public string? ShapeId { get; set; }
+
+        public int? Dn2 { get; set; }
+
+        public Dictionary<string, double>? OverrideDims { get; set; }
+
+        public bool? AutoAdjustAdjacentPipes { get; set; }
     }
 
     /// <summary>

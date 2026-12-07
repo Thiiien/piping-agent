@@ -55,6 +55,8 @@ namespace PipingAgent.Hosting
                 if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
                 foreach (var path in Directory.GetFiles(dir, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
                 {
+                    if (string.Equals(Path.GetFileName(path), LibraryLayers.ManifestFileName, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!LibraryLayers.IsFileEnabled(path)) continue;
                     try
                     {
                         catalog.AddJson(File.ReadAllText(path, Encoding.UTF8));
@@ -88,6 +90,73 @@ namespace PipingAgent.Hosting
                 foreach (var path in System.IO.Directory.GetFiles(dir, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
                 {
                     library.AddJson(System.IO.File.ReadAllText(path, Encoding.UTF8), layer, System.IO.Path.GetFileName(path));
+                }
+            }
+
+            return library;
+        }
+    }
+
+    /// <summary>Nạp dữ liệu PMS theo mô hình đa tầng: mặc định, công ty, dự án (ADR-0055).</summary>
+    public static class PmsFiles
+    {
+        public static PipingAgent.Core.Pms.PmsLibrary LoadDirectory(string directory) => LoadLayers(directory);
+
+        public static PipingAgent.Core.Pms.PmsLibrary LoadLayers(params string?[] directories)
+        {
+            var library = new PipingAgent.Core.Pms.PmsLibrary();
+            if (directories == null || directories.Length == 0) return library;
+
+            foreach (var dir in directories)
+            {
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+                foreach (var path in Directory.GetFiles(dir, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (string.Equals(Path.GetFileName(path), LibraryLayers.ManifestFileName, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!LibraryLayers.IsFileEnabled(path)) continue;
+                    try
+                    {
+                        library.AddJson(File.ReadAllText(path, Encoding.UTF8));
+                    }
+                    catch (Exception)
+                    {
+                        // Bỏ qua tệp PMS lỗi để không làm gián đoạn phiên
+                    }
+                }
+            }
+
+            return library;
+        }
+    }
+
+    /// <summary>Nạp khuôn hình học tham số (Shape Recipe) đa tầng: mặc định, công ty, dự án (ADR-0019 &amp; ADR-0055).</summary>
+    public static class ShapeFiles
+    {
+        public static PipingAgent.Core.Shapes.ShapeLibrary LoadDirectory(string directory) => LoadLayers(directory);
+
+        public static PipingAgent.Core.Shapes.ShapeLibrary LoadLayers(params string?[] directories)
+        {
+            var library = new PipingAgent.Core.Shapes.ShapeLibrary();
+            if (directories == null || directories.Length == 0) return library;
+
+            var names = new[] { "default", "company", "project" };
+            for (var i = 0; i < directories.Length; i++)
+            {
+                var dir = directories[i];
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+                var layer = i < names.Length ? names[i] : "layer" + i;
+                foreach (var path in Directory.GetFiles(dir, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (string.Equals(Path.GetFileName(path), LibraryLayers.ManifestFileName, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!LibraryLayers.IsFileEnabled(path)) continue;
+                    try
+                    {
+                        library.AddJson(File.ReadAllText(path, Encoding.UTF8), layer, Path.GetFileName(path));
+                    }
+                    catch (Exception)
+                    {
+                        // Bỏ qua tệp shape lỗi để không làm gián đoạn phiên
+                    }
                 }
             }
 

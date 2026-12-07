@@ -13,6 +13,7 @@ using AcApp = Autodesk.AutoCAD.ApplicationServices.Core.Application;
 [assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.ScanCommand))]
 [assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.ScanWindowCommand))]
 [assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.PanelCommand))]
+[assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.LibraryCommand))]
 [assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.BuildCommand))]
 [assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.CheckCommand))]
 [assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.FixCommand))]
@@ -24,6 +25,7 @@ using AcApp = Autodesk.AutoCAD.ApplicationServices.Core.Application;
 [assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.RibbonCommand))]
 [assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.AskCommand))]
 [assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.AgentConfigCommand))]
+[assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.DoctorCommand))]
 [assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.McpBridgeCommand))]
 [assembly: CommandClass(typeof(PipingAgent.AutoCAD.Commands.SettingsCommand))]
 
@@ -88,7 +90,7 @@ namespace PipingAgent.AutoCAD
             }
 
             var doc = AcApp.DocumentManager.MdiActiveDocument;
-            doc?.Editor.WriteMessage($"\nPiping Agent {Version} đã nạp. Lệnh: PA_ISO, PA_BUILD, PA_BUILDIR, PA_PORT, PA_CONVERT, PA_SCAN, PA_SCANWINDOW, PA_CHECK, PA_FIX, PA_WAIVE, PA_RERUN, PA_PANEL, PA_ASK, PA_AGENTCONFIG, PA_MCP, PA_SETTINGS, PA_LANG_VI, PA_LANG_EN, PA_RIBBON, PA_HELLO.\n");
+            doc?.Editor.WriteMessage($"\nPiping Agent {Version} đã nạp. Lệnh: PA_ISO, PA_BUILD, PA_BUILDIR, PA_PORT, PA_CONVERT, PA_SCAN, PA_SCANWINDOW, PA_CHECK, PA_FIX, PA_WAIVE, PA_RERUN, PA_PANEL, PA_LIBRARY, PA_ASK, PA_AGENTCONFIG, PA_DOCTOR, PA_MCP, PA_SETTINGS, PA_LANG_VI, PA_LANG_EN, PA_RIBBON, PA_HELLO.\n");
         }
 
         /// <summary>Tách riêng để JIT không nạp AdWindows trong accoreconsole.</summary>

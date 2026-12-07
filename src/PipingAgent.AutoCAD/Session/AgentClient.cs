@@ -115,6 +115,26 @@ namespace PipingAgent.AutoCAD.Session
             return reply.Result ?? JsonDocument.Parse("{}").RootElement;
         }
 
+        /// <summary>Nhờ Agent Host gọi LLM trích xuất văn bản tài liệu thành JSON Catalog/PMS (ADR-0056).</summary>
+        public ImportPreviewResult ExtractLibraryJson(string fileName, string text, LibraryKind? kindHint, TimeSpan timeout)
+        {
+            var reply = _peer.RequestAndPump("library.extract", new
+            {
+                fileName,
+                text,
+                kind = kindHint?.ToString().ToLowerInvariant(),
+            }, timeout);
+
+            if (!reply.Result.HasValue)
+            {
+                var res = new ImportPreviewResult();
+                res.Errors.Add("Agent Host không trả về kết quả trích xuất.");
+                return res;
+            }
+
+            return JsonRpcPeer.FromElement<ImportPreviewResult>(reply.Result) ?? new ImportPreviewResult();
+        }
+
         public void Dispose()
         {
             try { _peer.Notify("host.shutdown", null); } catch (Exception) { }

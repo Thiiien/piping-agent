@@ -49,10 +49,17 @@ Cách nạp nhanh khi đang phát triển, không cần chép vào `ApplicationP
 
 Gộp nhiều tờ: chạy `PipingAgent.Cli iso-merge a.ir.json b.ir.json@dE,dN,dZ --out gop.ir.json` ngoài AutoCAD, rồi trong AutoCAD gõ `PA_BUILDIR`, dán đường dẫn `gop.ir.json`, rồi `PA_BUILD`.
 
-## 4. Gỡ
+## 4. Cập nhật Catalog & Piping Spec (PMS) cho dự án
+
+Người dùng **không sửa trực tiếp vào thư mục cài `PipingAgent.bundle`** (sẽ mất khi nâng cấp). Để nạp thêm bảng kích thước Catalog, Spec tuyến ống (PMS) hoặc Shape Recipe từ file `.json`, `.csv`, `.xlsx`, `.pdf`, `.md`:
+
+- Mở tab **Thư viện** trong `PA_PANEL` (hoặc gõ `PA_LIBRARY`), chọn file nguồn → xem trước → lưu vào **Cá nhân** (`%LOCALAPPDATA%\PipingAgent\`), **Công ty** (`%PROGRAMDATA%\PipingAgent\`) hoặc **Riêng dự án** (thư mục cạnh `.dwg`) để phần mềm tự động nạp nóng.
+- Xem chi tiết định dạng & quy tắc tại `HUONG_DAN_CATALOG_VA_SPEC.md`.
+
+## 5. Gỡ
 
 Xoá thư mục `%APPDATA%\Autodesk\ApplicationPlugins\PipingAgent.bundle` khi AutoCAD đã đóng. Tệp `.pa.json` cạnh bản vẽ và thư mục `%LOCALAPPDATA%\PipingAgent` có thể giữ hoặc xoá.
 
-## 5. Khi gặp lỗi
+## 6. Khi gặp lỗi
 
 Nhật ký ở `%LOCALAPPDATA%\PipingAgent\logs`, mỗi ngày một tệp. Khi báo lỗi, gửi kèm tệp nhật ký của ngày đó và tệp `.pa.json` của bản vẽ. Nhật ký không chứa nội dung bản vẽ.

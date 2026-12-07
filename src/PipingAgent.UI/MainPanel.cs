@@ -15,6 +15,9 @@ namespace PipingAgent.UI
     /// </summary>
     public sealed class MainPanel : UserControl
     {
+        private readonly TabControl _tabs;
+        private readonly TabItem _libraryTab;
+
         public MainPanel(PanelViewModel model)
         {
             Model = model ?? throw new ArgumentNullException(nameof(model));
@@ -54,17 +57,25 @@ namespace PipingAgent.UI
             footer.Children.Add(progressText);
             root.Children.Add(footer);
 
-            var tabs = new TabControl();
-            tabs.Items.Add(new TabItem { Header = UiText.T("Tổng quan", "Overview"), Content = BuildOverview() });
-            tabs.Items.Add(new TabItem { Header = UiText.T("Trò chuyện", "Chat"), Content = BuildChat() });
-            tabs.Items.Add(new TabItem { Header = UiText.T("Vấn đề", "Issues"), Content = BuildIssues() });
-            tabs.Items.Add(new TabItem { Header = UiText.T("Tuyến ống", "Lines"), Content = BuildLines() });
-            tabs.Items.Add(new TabItem { Header = UiText.T("Đoạn chạy", "Runs"), Content = BuildRuns() });
-            tabs.Items.Add(new TabItem { Header = UiText.T("Hồ sơ", "Profile"), Content = BuildProfile() });
-            tabs.Items.Add(new TabItem { Header = UiText.T("Nhật ký", "Log"), Content = BuildLog() });
-            root.Children.Add(tabs);
+            _tabs = new TabControl();
+            _tabs.Items.Add(new TabItem { Header = UiText.T("Tổng quan", "Overview"), Content = BuildOverview() });
+            _tabs.Items.Add(new TabItem { Header = UiText.T("Trò chuyện", "Chat"), Content = BuildChat() });
+            _tabs.Items.Add(new TabItem { Header = UiText.T("Vấn đề", "Issues"), Content = BuildIssues() });
+            _tabs.Items.Add(new TabItem { Header = UiText.T("Tuyến ống", "Lines"), Content = BuildLines() });
+            _tabs.Items.Add(new TabItem { Header = UiText.T("Đoạn chạy", "Runs"), Content = BuildRuns() });
+            _tabs.Items.Add(new TabItem { Header = UiText.T("Hồ sơ", "Profile"), Content = BuildProfile() });
+            _libraryTab = new TabItem { Header = UiText.T("Thư viện", "Library"), Content = BuildLibrary() };
+            _tabs.Items.Add(_libraryTab);
+            _tabs.Items.Add(new TabItem { Header = UiText.T("Nhật ký", "Log"), Content = BuildLog() });
+            root.Children.Add(_tabs);
 
             Content = root;
+        }
+
+        public void SelectLibraryTab()
+        {
+            _tabs.SelectedItem = _libraryTab;
+            Model.RefreshLibraries();
         }
 
         public PanelViewModel Model { get; }
@@ -241,6 +252,142 @@ namespace PipingAgent.UI
             panel.Children.Add(save);
             var scroll = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             return scroll;
+        }
+
+        private UIElement BuildLibrary()
+        {
+            var root = new DockPanel { Margin = new Thickness(0, 4, 4, 0) };
+
+            var topStack = new StackPanel();
+            DockPanel.SetDock(topStack, Dock.Top);
+
+            // Hàng 1: Phạm vi lưu & Loại thư viện
+            var configRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+            configRow.Children.Add(new TextBlock { Text = UiText.T("Phạm vi lưu:", "Save scope:"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+            var scopeBox = new ComboBox { MinWidth = 175, Margin = new Thickness(0, 0, 10, 0), SelectedValuePath = nameof(LibraryScopeOption.Code), DisplayMemberPath = nameof(LibraryScopeOption.DisplayName) };
+            scopeBox.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(PanelViewModel.LibraryScopeOptions)));
+            scopeBox.SetBinding(Selector.SelectedValueProperty, new Binding(nameof(PanelViewModel.SelectedLibraryScope)) { Mode = BindingMode.TwoWay });
+            configRow.Children.Add(scopeBox);
+
+            configRow.Children.Add(new TextBlock { Text = UiText.T("Loại:", "Kind:"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+            var kindBox = new ComboBox { MinWidth = 120, Margin = new Thickness(0, 0, 10, 0), SelectedValuePath = nameof(LibraryKindOption.Code), DisplayMemberPath = nameof(LibraryKindOption.DisplayName) };
+            kindBox.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(PanelViewModel.LibraryKindOptions)));
+            kindBox.SetBinding(Selector.SelectedValueProperty, new Binding(nameof(PanelViewModel.SelectedLibraryKind)) { Mode = BindingMode.TwoWay });
+            configRow.Children.Add(kindBox);
+
+            configRow.Children.Add(new TextBlock { Text = UiText.T("Trang PDF:", "PDF pages:"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
+            var pageBox = new TextBox { Width = 75, ToolTip = UiText.T("Ví dụ: 12-18,21 (để trống để tự lọc trang có bảng)", "e.g. 12-18,21 (empty to auto-detect tables)") };
+            pageBox.SetBinding(TextBox.TextProperty, new Binding(nameof(PanelViewModel.ImportPageRange)) { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
+            configRow.Children.Add(pageBox);
+            topStack.Children.Add(configRow);
+
+            // Hàng 2: Các nút thao tác nạp / xuất mẫu / mở thư mục / nạp lại
+            var btnRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+            var btnImport = new Button { Content = UiText.T("+ Nạp tài liệu (JSON/CSV/XLSX/PDF/MD)...", "+ Import Doc..."), Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 6, 4), FontWeight = FontWeights.SemiBold };
+            btnImport.Click += (_, __) => Model.PickAndPrepareImport();
+            btnRow.Children.Add(btnImport);
+
+            var btnCsv = new Button { Content = UiText.T("Xuất mẫu CSV", "CSV Template"), Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 6, 4) };
+            btnCsv.Click += (_, __) => Model.ExportLibraryTemplate("csv");
+            btnRow.Children.Add(btnCsv);
+
+            var btnXlsx = new Button { Content = UiText.T("Xuất mẫu XLSX", "XLSX Template"), Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 6, 4) };
+            btnXlsx.Click += (_, __) => Model.ExportLibraryTemplate("xlsx");
+            btnRow.Children.Add(btnXlsx);
+
+            var btnOpenDir = new Button { Content = UiText.T("Mở thư mục", "Open Folder"), Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 6, 4) };
+            btnOpenDir.Click += (_, __) => Model.OpenActiveLibraryFolder();
+            btnRow.Children.Add(btnOpenDir);
+
+            var btnReload = new Button { Content = UiText.T("Nạp lại", "Reload"), Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 6, 4) };
+            btnReload.Click += (_, __) => Model.ReloadLibrariesFromDisk();
+            btnRow.Children.Add(btnReload);
+
+            var btnRemove = new Button { Content = UiText.T("Gỡ tệp chọn", "Remove Selected"), Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 0, 4) };
+            btnRemove.Click += (_, __) => Model.RemoveSelectedEntry();
+            btnRow.Children.Add(btnRemove);
+            topStack.Children.Add(btnRow);
+
+            var statusText = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6), FontSize = 11.5, Foreground = UiTheme.PrimaryCobaltBrush };
+            statusText.SetBinding(TextBlock.TextProperty, new Binding(nameof(PanelViewModel.LibraryStatus)));
+            topStack.Children.Add(statusText);
+
+            // Khung Xem trước Staging Preview
+            var previewBorder = new Border
+            {
+                BorderBrush = UiTheme.PrimaryCobaltBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(8),
+                Margin = new Thickness(0, 0, 0, 6),
+                Background = UiTheme.SurfaceLowBrush,
+            };
+            previewBorder.SetBinding(VisibilityProperty, new Binding(nameof(PanelViewModel.HasImportPreview)) { Converter = new BoolToVisibilityConverter() });
+            var previewStack = new StackPanel();
+            var prevSum = new TextBlock { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+            prevSum.SetBinding(TextBlock.TextProperty, new Binding(nameof(PanelViewModel.ImportPreviewSummary)));
+            previewStack.Children.Add(prevSum);
+
+            var prevWarn = new TextBlock { Foreground = System.Windows.Media.Brushes.DarkOrange, TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 2, 0, 4) };
+            prevWarn.SetBinding(TextBlock.TextProperty, new Binding(nameof(PanelViewModel.ImportPreviewWarnings)));
+            previewStack.Children.Add(prevWarn);
+
+            var fileRow = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+            fileRow.Children.Add(new TextBlock { Text = UiText.T("Tên tệp lưu:", "File name:"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+            var fileNameBox = new TextBox();
+            fileNameBox.SetBinding(TextBox.TextProperty, new Binding(nameof(PanelViewModel.ImportPreviewFileName)) { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
+            fileRow.Children.Add(fileNameBox);
+            previewStack.Children.Add(fileRow);
+
+            var jsonBox = new TextBox
+            {
+                FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                FontSize = 11,
+                Height = 140,
+                AcceptsReturn = true,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            };
+            jsonBox.SetBinding(TextBox.TextProperty, new Binding(nameof(PanelViewModel.ImportPreviewJson)) { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
+            previewStack.Children.Add(jsonBox);
+
+            var commitRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+            var btnCommit = new Button { Content = UiText.T("✓ Lưu & Nạp nóng", "✓ Save & Hot-Reload"), Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 0), FontWeight = FontWeights.SemiBold };
+            btnCommit.Click += (_, __) => Model.CommitImport();
+            commitRow.Children.Add(btnCommit);
+
+            var btnCancel = new Button { Content = UiText.T("Hủy", "Cancel"), Padding = new Thickness(8, 3, 8, 3) };
+            btnCancel.Click += (_, __) => Model.CancelImport();
+            commitRow.Children.Add(btnCancel);
+            previewStack.Children.Add(commitRow);
+
+            previewBorder.Child = previewStack;
+            topStack.Children.Add(previewBorder);
+            root.Children.Add(topStack);
+
+            // Danh sách tệp đang nạp trên 4 tầng
+            var view = new GridView();
+            var chkFactory = new FrameworkElementFactory(typeof(CheckBox));
+            chkFactory.SetBinding(CheckBox.IsCheckedProperty, new Binding(nameof(LibraryEntryDto.Enabled)) { Mode = BindingMode.TwoWay });
+            chkFactory.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((s, _) =>
+            {
+                if (s is CheckBox cb && cb.DataContext is LibraryEntryDto entry)
+                {
+                    Model.ToggleEntryEnabled(entry, cb.IsChecked == true);
+                }
+            }));
+            view.Columns.Add(new GridViewColumn { Header = "Bật", Width = 36, CellTemplate = new DataTemplate { VisualTree = chkFactory } });
+            view.Columns.Add(new GridViewColumn { Header = "Tầng", Width = 80, DisplayMemberBinding = new Binding(nameof(LibraryEntryDto.ScopeDisplay)) });
+            view.Columns.Add(new GridViewColumn { Header = "Loại", Width = 72, DisplayMemberBinding = new Binding(nameof(LibraryEntryDto.KindDisplay)) });
+            view.Columns.Add(new GridViewColumn { Header = "Tệp", Width = 140, DisplayMemberBinding = new Binding(nameof(LibraryEntryDto.FileName)) });
+            view.Columns.Add(new GridViewColumn { Header = "Chi tiết", Width = 200, DisplayMemberBinding = new Binding(nameof(LibraryEntryDto.Summary)) });
+            view.Columns.Add(new GridViewColumn { Header = "Trạng thái", Width = 100, DisplayMemberBinding = new Binding(nameof(LibraryEntryDto.VerifiedText)) });
+
+            var list = new ListView { View = view };
+            list.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(PanelViewModel.LibraryEntries)));
+            list.SetBinding(Selector.SelectedItemProperty, new Binding(nameof(PanelViewModel.SelectedLibraryEntry)) { Mode = BindingMode.TwoWay });
+            root.Children.Add(list);
+            return root;
         }
 
         private UIElement BuildLog()
