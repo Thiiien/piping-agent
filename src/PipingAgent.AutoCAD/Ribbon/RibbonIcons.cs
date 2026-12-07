@@ -154,6 +154,15 @@ namespace PipingAgent.AutoCAD.Ribbon
                 ("E16,16,5.5,11.5", Paint.Accent),
                 ("M5,12 H27 M5,20 H27", Paint.Stroke),
             },
+            // Sơ đồ P&ID: bình công nghệ, tuyến ống và ký hiệu van/kính lúp.
+            ["pid"] = new[]
+            {
+                ("M3,7 H10 V25 H3 Z", Paint.Shape),
+                ("M10,13 H16 L20,10 V16 L16,13 M20,13 H28", Paint.Accent),
+                ("M10,21 H22", Paint.Stroke),
+                ("E24,23,4.5,4.5", Paint.Shape),
+                ("M27.2,26.2 L30.5,29.5", Paint.Accent),
+            },
         };
 
         /// <summary>Vẽ biểu tượng <paramref name="key"/> ở kích thước 16 hoặc 32 px.</summary>

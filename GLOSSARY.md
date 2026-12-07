@@ -344,4 +344,21 @@ _Avoid_: Sửa trực tiếp file trong gói cài đặt, Ghi đè toàn bộ fi
 Tệp tài liệu kỹ thuật gốc do kỹ sư đưa vào hệ thống (như `PDF`, `Excel`, `CSV`, `Markdown` tiêu chuẩn hãng hoặc đặc tả vật tư dự án `PMS`), được bóc tách và xem trước thành dữ liệu `Catalog` hoặc `PMS` chuẩn hóa (`mm`, `DN`) kèm dấu vết nguồn gốc và cờ kiểm chứng `verified` trước khi lưu vào một `Library Layer`.
 _Avoid_: Nạp thô không kiểm soát vào kho dùng chung, Nhầm tệp tài liệu gốc với `Catalog`/`PMS` đã chuẩn hóa.
 
+## P&ID Domain
+
+**P&ID (Piping and Instrumentation Diagram)**:
+Sơ đồ công nghệ và điều khiển biểu diễn kết nối logic giữa thiết bị, đường ống, van, phụ kiện đặc biệt và vòng đo lường điều khiển mà không theo tỷ lệ hình học không gian.
+_Avoid_: PID, Mặt bằng đường ống, Isometric Drawing
+
+**Legend Sheet (Trang Bảng Ký Hiệu)**:
+Tờ quy ước ký hiệu chuẩn đi kèm bộ bản vẽ `P&ID` định nghĩa hình thái đồ họa của từng loại van, phụ kiện đặc biệt và khí cụ đo lường dùng trong dự án.
+_Avoid_: Bìa ký hiệu, Symbol template
+
+**MTO (Material Take-Off / Bảng Thống Kê Vật Tư P&ID)**:
+Bảng tổng hợp số lượng và quy cách của các `Component` (van, phụ kiện nội tuyến) và `Instrument` được bóc tách từ một hoặc nhiều tờ `P&ID`, phân biệt với `MATLIST` vốn gắn riêng cho từng tờ chế tạo isometric.
+_Avoid_: Fitting list, BOM isometric, Part count
+
+**Spec Break (Điểm Chuyển Quy Cách)**:
+Ký hiệu ranh giới trên tuyến `P&ID` đánh dấu vị trí chuyển đổi `Piping Spec` hoặc cấp áp lực (`Rating`) giữa hai đoạn ống liền kề.
+_Avoid_: Line break, Đổi chuẩn ống
 

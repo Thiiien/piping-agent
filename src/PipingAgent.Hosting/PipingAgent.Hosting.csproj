@@ -13,6 +13,8 @@
     <ProjectReference Include="..\PipingAgent.Tools\PipingAgent.Tools.csproj" />
     <!-- DPAPI cho khoá truy cập mô hình, NFR-SEC-04. -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <!-- Đọc triage P&ID và xuất báo cáo MTO PDF thuần .NET (cùng phiên bản với PipingAgent.Iso). -->
+    <PackageReference Include="PdfPig" Version="0.1.11" />
   </ItemGroup>
 
 </Project>

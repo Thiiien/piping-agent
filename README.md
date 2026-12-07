@@ -16,7 +16,7 @@ Luồng chính, mỗi bước một lệnh:
 
 Nhiều tờ cùng tuyến: `dotnet run -c Release --project src\PipingAgent.Cli -- iso-merge <a.ir.json> <b.ir.json> --out <gộp.ir.json>` rồi `PA_BUILDIR` nạp tệp gộp.
 
-Mặt bằng 2D, chức năng phụ: `PA_CONVERT` nhận diện theo hồ sơ quy ước, `PA_CHECK` chạy luật, `PA_FIX` và `PA_WAIVE` sửa hoặc bỏ qua, `PA_RERUN` chạy lại với quyết định đã lưu trong `<bản vẽ>.pa.json`, `PA_PANEL` mở bảng điều khiển. Trợ lý: `PA_ASK` hỏi agent về bản vẽ, `PA_AGENTCONFIG` chọn mô hình, `PA_HELLO` kiểm tra plug-in. Hồ sơ và nhật ký ở `%LOCALAPPDATA%\PipingAgent`.
+Mặt bằng 2D, chức năng phụ: `PA_CONVERT` nhận diện theo hồ sơ quy ước, `PA_CHECK` chạy luật, `PA_FIX` và `PA_WAIVE` sửa hoặc bỏ qua, `PA_RERUN` chạy lại với quyết định đã lưu trong `<bản vẽ>.pa.json`, `PA_PANEL` mở bảng điều khiển. Bóc tách P&ID: `PA_PID` mở Modal AI Vision + OCR thống kê MTO và xuất Excel/PDF. Trợ lý: `PA_ASK` hỏi agent về bản vẽ, `PA_AGENTCONFIG` chọn mô hình, `PA_HELLO` kiểm tra plug-in. Hồ sơ và nhật ký ở `%LOCALAPPDATA%\PipingAgent`.
 
 ## Dòng lệnh ngoài AutoCAD
 

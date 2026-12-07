@@ -29,6 +29,7 @@
         <Command Global="PA_BUILD" Local="PA_BUILD" />
         <Command Global="PA_BUILDIR" Local="PA_BUILDIR" />
         <Command Global="PA_PORT" Local="PA_PORT" />
+        <Command Global="PA_PID" Local="PA_PID" />
         <Command Global="PA_CONVERT" Local="PA_CONVERT" />
         <Command Global="PA_SCAN" Local="PA_SCAN" />
         <Command Global="PA_SCANWINDOW" Local="PA_SCANWINDOW" />
@@ -60,6 +61,7 @@
         <Command Global="PA_BUILD" Local="PA_BUILD" />
         <Command Global="PA_BUILDIR" Local="PA_BUILDIR" />
         <Command Global="PA_PORT" Local="PA_PORT" />
+        <Command Global="PA_PID" Local="PA_PID" />
         <Command Global="PA_CONVERT" Local="PA_CONVERT" />
         <Command Global="PA_SCAN" Local="PA_SCAN" />
         <Command Global="PA_SCANWINDOW" Local="PA_SCANWINDOW" />

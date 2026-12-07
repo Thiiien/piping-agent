@@ -71,14 +71,24 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
 
     public string Model { get; }
 
-    public async Task<LlmTurn> CompleteAsync(IReadOnlyList<object> messages, IReadOnlyList<ToolDefinition> tools, CancellationToken cancellation)
+    public Task<LlmTurn> CompleteAsync(IReadOnlyList<object> messages, IReadOnlyList<ToolDefinition> tools, CancellationToken cancellation)
+        => CompleteAsync(messages, tools, null, null, cancellation);
+
+    public Task<LlmTurn> CompleteAsync(IReadOnlyList<object> messages, IReadOnlyList<ToolDefinition> tools, string? modelOverride, CancellationToken cancellation)
+        => CompleteAsync(messages, tools, modelOverride, null, cancellation);
+
+    public async Task<LlmTurn> CompleteAsync(IReadOnlyList<object> messages, IReadOnlyList<ToolDefinition> tools, string? modelOverride, int? maxOutputTokensOverride, CancellationToken cancellation)
     {
+        var effectiveModel = string.IsNullOrWhiteSpace(modelOverride) ? Model : modelOverride!.Trim();
+        var effectiveMaxTokens = maxOutputTokensOverride.HasValue && maxOutputTokensOverride.Value > 0
+            ? maxOutputTokensOverride.Value
+            : _maxOutputTokens;
         var body = new Dictionary<string, object?>
         {
-            ["model"] = Model,
+            ["model"] = effectiveModel,
             ["messages"] = messages,
             ["temperature"] = _temperature,
-            ["max_tokens"] = _maxOutputTokens,
+            ["max_tokens"] = effectiveMaxTokens,
         };
         if (tools.Count > 0)
         {
@@ -87,6 +97,7 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
         }
 
         var json = JsonSerializer.Serialize(body, ToolJson.Options);
+        var hasImage = json.Contains("\"image_url\"", StringComparison.Ordinal);
         const int maxRetries = 3;
         var attempt = 0;
 
@@ -136,10 +147,13 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
 
                 if (!response.IsSuccessStatusCode)
                 {
+                    _log?.Invoke($"HTTP {statusCode} [{effectiveModel}]: {Trim(text, 300)}");
                     var capacityNotice = statusCode == 429
                         ? " (Máy chủ mô hình đang quá tải lưu lượng tạm thời. Vui lòng thử lại sau vài giây hoặc chọn mô hình khác trong PA_AGENTCONFIG)"
-                        : string.Empty;
-                    throw new InvalidOperationException($"Mô hình trả về HTTP {statusCode}: {Trim(text, 500)}{capacityNotice}");
+                        : (statusCode == 400 || statusCode == 404 || statusCode == 422) && (hasImage || text.Contains("image", StringComparison.OrdinalIgnoreCase) || text.Contains("vision", StringComparison.OrdinalIgnoreCase))
+                            ? $" (Mô hình '{effectiveModel}' có thể chỉ hỗ trợ văn bản và không đọc được ảnh Vision. Hãy chọn Vision Model hỗ trợ ảnh như stealth/tinsel-alpha, qwen/qwen3.7-flash hoặc google/gemini-3.8-flash trong Modal P&ID hoặc PA_AGENTCONFIG.)"
+                            : string.Empty;
+                    throw new InvalidOperationException($"Mô hình '{effectiveModel}' trả về HTTP {statusCode}: {Trim(text, 500)}{capacityNotice}");
                 }
 
                 using var doc = JsonDocument.Parse(text);
@@ -179,6 +193,22 @@ public sealed class OpenAiCompatibleProvider : ILlmProvider
     }
 
     public object ToolResultMessage(LlmToolCall call, string resultJson) => new { role = "tool", tool_call_id = call.Id, content = resultJson };
+
+    public static object BuildImagePart(string imagePath)
+    {
+        var ext = Path.GetExtension(imagePath).ToLowerInvariant();
+        var mime = ext == ".jpg" || ext == ".jpeg" ? "image/jpeg" : (ext == ".webp" ? "image/webp" : "image/png");
+        var b64 = Convert.ToBase64String(File.ReadAllBytes(imagePath));
+        return new
+        {
+            type = "image_url",
+            image_url = new
+            {
+                url = $"data:{mime};base64,{b64}",
+                detail = "high"
+            }
+        };
+    }
 
     private static string Trim(string s, int max) => s.Length <= max ? s : s.Substring(0, max) + "...";
 }

@@ -135,6 +135,49 @@ namespace PipingAgent.AutoCAD.Session
             return JsonRpcPeer.FromElement<ImportPreviewResult>(reply.Result) ?? new ImportPreviewResult();
         }
 
+        /// <summary>Gọi Agent Host bóc tách một ảnh/ô lưới P&amp;ID bằng Multimodal Vision (ADR-0057).</summary>
+        public (List<PipingAgent.Core.Pid.PidExtractedItem> Items, string ModelUsed, string? Error) ExtractPidTile(
+            string fileName,
+            int pageNumber,
+            string prompt,
+            string imagePath,
+            string? legendImagePath,
+            string? modelOverride,
+            double tileX0,
+            double tileY0,
+            double tileX1,
+            double tileY1,
+            TimeSpan timeout)
+        {
+            var reply = _peer.RequestAndPump("pid.extract", new
+            {
+                fileName,
+                pageNumber,
+                prompt,
+                imagePath,
+                legendImagePath,
+                model = modelOverride,
+                tileX0,
+                tileY0,
+                tileX1,
+                tileY1,
+            }, timeout);
+
+            if (reply.Error != null)
+                return (new List<PipingAgent.Core.Pid.PidExtractedItem>(), modelOverride ?? string.Empty, reply.Error.Message);
+
+            if (!reply.Result.HasValue)
+                return (new List<PipingAgent.Core.Pid.PidExtractedItem>(), modelOverride ?? string.Empty, "Agent Host không trả về kết quả pid.extract.");
+
+            var el = reply.Result.Value;
+            var modelUsed = el.TryGetProperty("modelUsed", out var m) ? m.GetString() ?? string.Empty : string.Empty;
+            var items = el.TryGetProperty("items", out var it)
+                ? JsonSerializer.Deserialize<List<PipingAgent.Core.Pid.PidExtractedItem>>(it.GetRawText(), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                  ?? new List<PipingAgent.Core.Pid.PidExtractedItem>()
+                : new List<PipingAgent.Core.Pid.PidExtractedItem>();
+            return (items, modelUsed, null);
+        }
+
         public void Dispose()
         {
             try { _peer.Notify("host.shutdown", null); } catch (Exception) { }

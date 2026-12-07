@@ -314,7 +314,108 @@ def run_ocr(pdf_path, out_json_path, page_num=0):
     return True
 
 
+def render_pid_pages(pdf_path, out_manifest_path, out_dir, pages_arg="", scale=2.5, tiles="2x2", run_ocr_pages_arg="", legend_page=0):
+    os.makedirs(out_dir, exist_ok=True)
+    pages = [int(p.strip()) for p in pages_arg.split(',') if p.strip().isdigit()]
+    ocr_pages = set(int(p.strip()) for p in run_ocr_pages_arg.split(',') if p.strip().isdigit())
+    do_tiles = tiles.lower() == "2x2"
+
+    ocr_engine = None
+    if ocr_pages:
+        try:
+            from rapidocr_onnxruntime import RapidOCR
+            ocr_engine = RapidOCR()
+        except Exception:
+            ocr_engine = None
+
+    manifest = {
+        "pdf_path": pdf_path,
+        "legend_image": None,
+        "pages": []
+    }
+
+    if legend_page and legend_page > 0:
+        leg_img, _, _ = _render_page_pil(pdf_path, legend_page - 1, scale=min(2.0, scale))
+        if leg_img is not None:
+            leg_path = os.path.join(out_dir, f"legend_p{legend_page:03d}.png")
+            leg_img.save(leg_path, format="PNG")
+            manifest["legend_image"] = leg_path
+
+    for page_num in pages:
+        pil_img, pdf_w, pdf_h = _render_page_pil(pdf_path, page_num - 1, scale=scale)
+        if pil_img is None:
+            continue
+
+        full_path = os.path.join(out_dir, f"page_{page_num:03d}_full.png")
+        pil_img.save(full_path, format="PNG")
+
+        ocr_text = ""
+        if page_num in ocr_pages and ocr_engine is not None:
+            try:
+                import numpy as np
+                res, _ = ocr_engine(np.array(pil_img))
+                if res:
+                    ocr_text = "\n".join(str(r[1]).strip() for r in res if len(r) >= 2 and str(r[1]).strip())
+            except Exception:
+                ocr_text = ""
+
+        tile_entries = []
+        if do_tiles:
+            w, h = pil_img.size
+            spans = [(0.0, 0.56), (0.44, 1.0)]
+            for ry, (y0, y1) in enumerate(spans):
+                for rx, (x0, x1) in enumerate(spans):
+                    px0 = int(round(w * x0))
+                    py0 = int(round(h * y0))
+                    px1 = int(round(w * x1))
+                    py1 = int(round(h * y1))
+                    tile_img = pil_img.crop((px0, py0, px1, py1))
+                    tile_path = os.path.join(out_dir, f"page_{page_num:03d}_r{ry}c{rx}.png")
+                    tile_img.save(tile_path, format="PNG")
+                    tile_entries.append({
+                        "label": f"R{ry+1}C{rx+1}",
+                        "image_path": tile_path,
+                        "x0": x0, "y0": y0, "x1": x1, "y1": y1
+                    })
+        else:
+            tile_entries.append({
+                "label": "FULL",
+                "image_path": full_path,
+                "x0": 0.0, "y0": 0.0, "x1": 1.0, "y1": 1.0
+            })
+
+        manifest["pages"].append({
+            "page_number": page_num,
+            "width_pt": pdf_w,
+            "height_pt": pdf_h,
+            "full_image": full_path,
+            "ocr_text": ocr_text,
+            "tiles": tile_entries
+        })
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_manifest_path)), exist_ok=True)
+    with open(out_manifest_path, 'w', encoding='utf-8') as f:
+        json.dump(manifest, f, indent=2, ensure_ascii=False)
+    print(f"Rendered {len(manifest['pages'])} P&ID pages -> {out_manifest_path}")
+    return True
+
+
 if __name__ == '__main__':
+    if len(sys.argv) >= 5 and sys.argv[1] == '--render-pid':
+        import argparse
+        parser = argparse.ArgumentParser()
+        parser.add_argument('pdf_path')
+        parser.add_argument('manifest_path')
+        parser.add_argument('out_dir')
+        parser.add_argument('--pages', default='')
+        parser.add_argument('--scale', type=float, default=2.5)
+        parser.add_argument('--tiles', default='2x2')
+        parser.add_argument('--ocr-pages', default='')
+        parser.add_argument('--legend-page', type=int, default=0)
+        args = parser.parse_args(sys.argv[2:])
+        ok = render_pid_pages(args.pdf_path, args.manifest_path, args.out_dir, args.pages, args.scale, args.tiles, args.ocr_pages, args.legend_page)
+        sys.exit(0 if ok else 1)
+
     if len(sys.argv) < 3:
         print("Usage: python pdf_ocr.py <input.pdf> <output.ocr.json> [page_num]")
         sys.exit(1)

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -24,6 +25,9 @@ namespace PipingAgent.Hosting
         public string? Endpoint { get; set; }
 
         public string? Model { get; set; }
+
+        /// <summary>Mô hình Vision tùy chọn dùng khi quét ảnh bản vẽ P&amp;ID (để trống = dùng <see cref="Model"/>).</summary>
+        public string? VisionModel { get; set; }
 
         /// <summary>Khoá đã mã hoá bằng DPAPI người dùng hiện tại, base64. Chỉ giải mã được trên cùng tài khoản Windows.</summary>
         public string? ApiKeyProtected { get; set; }
@@ -105,6 +109,7 @@ namespace PipingAgent.Hosting
             if (other.Provider != null) Provider = other.Provider;
             if (other.Endpoint != null) Endpoint = other.Endpoint;
             if (other.Model != null) Model = other.Model;
+            if (other.VisionModel != null) VisionModel = other.VisionModel;
             if (other.ApiKeyProtected != null) ApiKeyProtected = other.ApiKeyProtected;
             if (other.ApiKeyEnv != null) ApiKeyEnv = other.ApiKeyEnv;
             if (other.MaxSteps.HasValue) MaxSteps = other.MaxSteps;
@@ -116,6 +121,9 @@ namespace PipingAgent.Hosting
         }
 
         public bool Enabled => string.Equals(Provider, "openai-compatible", StringComparison.OrdinalIgnoreCase);
+
+        [JsonIgnore]
+        public string EffectiveVisionModel => !string.IsNullOrWhiteSpace(VisionModel) ? VisionModel! : (Model ?? string.Empty);
 
         /// <summary>Khoá ở dạng rõ, chỉ giữ trong bộ nhớ. Không ghi vào nhật ký.</summary>
         public string ResolveApiKey()
@@ -160,6 +168,90 @@ namespace PipingAgent.Hosting
             File.Exists(path) ? JsonSerializer.Deserialize<AgentConfig>(File.ReadAllText(path, Encoding.UTF8), Options) : null;
 
         public string Describe() =>
-            $"provider={Provider}, endpoint={Endpoint}, model={Model}, key={(string.IsNullOrEmpty(ApiKeyProtected) && string.IsNullOrEmpty(ApiKeyEnv) ? "không" : "có")}, maxSteps={MaxSteps}, nguồn: {(LoadedFrom.Count == 0 ? "mặc định" : string.Join("; ", LoadedFrom))}";
+            $"provider={Provider}, endpoint={Endpoint}, model={Model}, visionModel={(string.IsNullOrWhiteSpace(VisionModel) ? "(mặc định)" : VisionModel)}, key={(string.IsNullOrEmpty(ApiKeyProtected) && string.IsNullOrEmpty(ApiKeyEnv) ? "không" : "có")}, maxSteps={MaxSteps}, nguồn: {(LoadedFrom.Count == 0 ? "mặc định" : string.Join("; ", LoadedFrom))}";
+
+        public static void SaveUserVisionModel(string? visionModel)
+        {
+            var layer = ReadLayer(UserPath) ?? new AgentConfig();
+            layer.VisionModel = string.IsNullOrWhiteSpace(visionModel) ? null : visionModel!.Trim();
+            Save(UserPath, layer);
+        }
+
+        /// <summary>Truy vấn danh sách mô hình hỗ trợ ảnh (Vision) từ điểm cuối <c>/models</c> kiểu OpenAI.</summary>
+        public static List<string> FetchAvailableVisionModels(AgentConfig config, int timeoutMs = 4000)
+        {
+            var result = new List<string>();
+            if (config == null || !config.Enabled || string.IsNullOrWhiteSpace(config.Endpoint)) return result;
+
+            try
+            {
+                var url = config.Endpoint!.TrimEnd('/') + "/models";
+                var req = (HttpWebRequest)WebRequest.Create(url);
+                req.Method = "GET";
+                req.Timeout = timeoutMs;
+                req.ReadWriteTimeout = timeoutMs;
+                var key = config.ResolveApiKey();
+                req.Headers["Authorization"] = "Bearer " + (string.IsNullOrEmpty(key) ? "none" : key);
+
+                using var resp = (HttpWebResponse)req.GetResponse();
+                using var stream = resp.GetResponseStream();
+                if (stream == null) return result;
+                using var doc = JsonDocument.Parse(stream);
+                if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+                    return result;
+
+                var visionIds = new List<string>();
+                var allIds = new List<string>();
+                foreach (var item in data.EnumerateArray())
+                {
+                    if (!item.TryGetProperty("id", out var idEl) || idEl.ValueKind != JsonValueKind.String) continue;
+                    var id = idEl.GetString();
+                    if (string.IsNullOrWhiteSpace(id)) continue;
+                    allIds.Add(id!);
+
+                    if (item.TryGetProperty("architecture", out var arch) &&
+                        arch.TryGetProperty("input_modalities", out var mods) &&
+                        mods.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var m in mods.EnumerateArray())
+                        {
+                            if (string.Equals(m.GetString(), "image", StringComparison.OrdinalIgnoreCase))
+                            {
+                                visionIds.Add(id!);
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                var chosen = visionIds.Count > 0 ? visionIds : allIds;
+                var preferred = new[]
+                {
+                    "stealth/tinsel-alpha",
+                    "qwen/qwen3.7-flash",
+                    "openai/gpt-5-nano",
+                    "google/gemini-3.8-flash",
+                    "google/gemini-3.5-flash-lite",
+                    "anthropic/claude-sonnet-5",
+                };
+
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var p in preferred)
+                {
+                    var hit = chosen.FirstOrDefault(x => string.Equals(x, p, StringComparison.OrdinalIgnoreCase));
+                    if (hit != null && seen.Add(hit)) result.Add(hit);
+                }
+                foreach (var id in chosen.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (seen.Add(id)) result.Add(id);
+                }
+            }
+            catch
+            {
+                // Bỏ qua lỗi mạng khi lấy gợi ý model; người dùng vẫn nhập tay được.
+            }
+
+            return result;
+        }
     }
 }

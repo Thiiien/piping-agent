@@ -269,7 +269,7 @@ namespace PipingAgent.Hosting
                 new[] { "ASME-B16.5", "fitting", "FLG_WN", "100", "", "600#", "RF", "", "273.0", "", "38.1", "102.0", "215.9", "8", "25.4", "", "", "", "mm", "Mặt bích cổ hàn 600#" },
                 new[] { "CUSTOM-PIPE", "pipe", "PIPE", "100", "", "", "", "80", "114.3", "8.56", "", "", "", "", "", "", "", "", "mm", "Ống SCH80" },
             };
-            WriteMinimalXlsx(path, "Catalog", rows);
+            OpenXmlWorkbookWriter.WriteSingleSheet(path, "Catalog", rows);
         }
 
         public static void ExportPmsXlsxTemplate(string path)
@@ -280,7 +280,7 @@ namespace PipingAgent.Hosting
                 new[] { "P901", "Carbon Steel 600# Process", "A106-B", "600#", "T4", "pipe", "15", "300", "A106-B", "", "80", "BE", "", "ASME-B36.10", "", "true", "", "Ống chính" },
                 new[] { "P901", "Carbon Steel 600# Process", "A106-B", "600#", "T4", "flange", "15", "300", "A105", "600#", "", "RF", "wn", "ASME-B16.5", "", "true", "", "Bích cổ hàn" },
             };
-            WriteMinimalXlsx(path, "PMS", rows);
+            OpenXmlWorkbookWriter.WriteSingleSheet(path, "PMS", rows);
         }
 
         private static ImportPreviewResult PrepareJson(string filePath, LibraryKind? kindHint)
@@ -1015,76 +1015,6 @@ namespace PipingAgent.Hosting
             return rows;
         }
 
-        private static void WriteMinimalXlsx(string path, string sheetName, List<IReadOnlyList<string>> rows)
-        {
-            var safeSheet = Regex.Replace(sheetName, "[\\\\/?*\\[\\]:]", "_");
-            if (string.IsNullOrWhiteSpace(safeSheet)) safeSheet = "Sheet1";
-
-            var ws = new StringBuilder();
-            ws.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
-            ws.Append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>");
-            for (var r = 0; r < rows.Count; r++)
-            {
-                ws.Append($"<row r=\"{r + 1}\">");
-                var row = rows[r];
-                for (var c = 0; c < row.Count; c++)
-                {
-                    var cellRef = ZeroBasedIndexToColumnName(c) + (r + 1);
-                    var raw = row[c] ?? string.Empty;
-                    if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
-                    {
-                        ws.Append($"<c r=\"{cellRef}\"><v>{EscapeXml(raw)}</v></c>");
-                    }
-                    else
-                    {
-                        ws.Append($"<c r=\"{cellRef}\" t=\"inlineStr\"><is><t>{EscapeXml(raw)}</t></is></c>");
-                    }
-                }
-                ws.Append("</row>");
-            }
-            ws.Append("</sheetData></worksheet>");
-
-            if (File.Exists(path)) File.Delete(path);
-            using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
-            WriteZipEntry(zip, "[Content_Types].xml",
-                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
-                "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
-                "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
-                "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
-                "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" +
-                "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
-                "</Types>");
-            WriteZipEntry(zip, "_rels/.rels",
-                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
-                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
-                "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/>" +
-                "</Relationships>");
-            WriteZipEntry(zip, "xl/workbook.xml",
-                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
-                "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" +
-                $"<sheets><sheet name=\"{EscapeXml(safeSheet)}\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>");
-            WriteZipEntry(zip, "xl/_rels/workbook.xml.rels",
-                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
-                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
-                "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>" +
-                "</Relationships>");
-            WriteZipEntry(zip, "xl/worksheets/sheet1.xml", ws.ToString());
-        }
-
-        private static void WriteZipEntry(ZipArchive zip, string entryName, string content)
-        {
-            var entry = zip.CreateEntry(entryName);
-            using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
-            writer.Write(content);
-        }
-
-        private static string EscapeXml(string s) => s
-            .Replace("&", "&amp;")
-            .Replace("<", "&lt;")
-            .Replace(">", "&gt;")
-            .Replace("\"", "&quot;")
-            .Replace("'", "&apos;");
-
         private static int ColumnRefToZeroBasedIndex(string cellRef)
         {
             var sum = 0;
@@ -1094,19 +1024,6 @@ namespace PipingAgent.Hosting
                 sum = sum * 26 + (char.ToUpperInvariant(ch) - 'A' + 1);
             }
             return Math.Max(0, sum - 1);
-        }
-
-        private static string ZeroBasedIndexToColumnName(int idx)
-        {
-            var sb = new StringBuilder();
-            var n = idx + 1;
-            while (n > 0)
-            {
-                n--;
-                sb.Insert(0, (char)('A' + (n % 26)));
-                n /= 26;
-            }
-            return sb.ToString();
         }
 
         private static List<List<string>>? TryExtractFirstMarkdownTable(string md)

@@ -6,6 +6,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using PipingAgent.AgentHost;
+using PipingAgent.Core.Pid;
 using PipingAgent.Hosting;
 using PipingAgent.Tools;
 
@@ -164,6 +165,60 @@ peer.AsyncRequestHandler = async (method, parameters) =>
                 var turn = await provider.CompleteAsync(msgs, Array.Empty<ToolDefinition>(), cts.Token).ConfigureAwait(false);
                 var preview = DocumentImporter.ValidateAiExtractedJson(turn.Text ?? string.Empty, fileName, kindHint);
                 return JsonRpcPeer.ToElement(preview);
+            }
+
+        case "pid.extract":
+            {
+                var reqEl = parameters ?? throw new RpcException(-32602, "Thiếu tham số pid.extract.");
+                var fileName = reqEl.TryGetProperty("fileName", out var fn) ? fn.GetString() ?? "pid" : "pid";
+                var pageNum = reqEl.TryGetProperty("pageNumber", out var pn) && pn.ValueKind == JsonValueKind.Number ? pn.GetInt32() : 1;
+                var prompt = reqEl.TryGetProperty("prompt", out var pr) ? pr.GetString() ?? string.Empty : string.Empty;
+                var imagePath = reqEl.TryGetProperty("imagePath", out var ip) ? ip.GetString() ?? string.Empty : string.Empty;
+                var legendImagePath = reqEl.TryGetProperty("legendImagePath", out var lip) && lip.ValueKind == JsonValueKind.String ? lip.GetString() : null;
+                var reqModel = reqEl.TryGetProperty("model", out var md) && md.ValueKind == JsonValueKind.String ? md.GetString() : null;
+                var x0 = reqEl.TryGetProperty("tileX0", out var tx0) && tx0.ValueKind == JsonValueKind.Number ? tx0.GetDouble() : 0.0;
+                var y0 = reqEl.TryGetProperty("tileY0", out var ty0) && ty0.ValueKind == JsonValueKind.Number ? ty0.GetDouble() : 0.0;
+                var x1 = reqEl.TryGetProperty("tileX1", out var tx1) && tx1.ValueKind == JsonValueKind.Number ? tx1.GetDouble() : 1.0;
+                var y1 = reqEl.TryGetProperty("tileY1", out var ty1) && ty1.ValueKind == JsonValueKind.Number ? ty1.GetDouble() : 1.0;
+
+                var parts = new List<object> { new { type = "text", text = prompt } };
+                if (!string.IsNullOrWhiteSpace(imagePath) && File.Exists(imagePath))
+                    parts.Add(OpenAiCompatibleProvider.BuildImagePart(imagePath));
+                if (!string.IsNullOrWhiteSpace(legendImagePath) && File.Exists(legendImagePath!))
+                    parts.Add(OpenAiCompatibleProvider.BuildImagePart(legendImagePath!));
+
+                var msgs = new object[]
+                {
+                    new { role = "system", content = "Bạn là kỹ sư bóc tách MTO từ bản vẽ P&ID. Luôn trả về duy nhất JSON hợp lệ đúng cấu trúc." },
+                    new { role = "user", content = parts },
+                };
+
+                var visionModel = !string.IsNullOrWhiteSpace(reqModel) ? reqModel : config.VisionModel;
+                var effectiveModel = string.IsNullOrWhiteSpace(visionModel) ? provider.Model : visionModel!.Trim();
+                var openAi = provider as OpenAiCompatibleProvider;
+                try
+                {
+                    var pidMaxTokens = Math.Max(config.MaxOutputTokens ?? 4000, 12000);
+                    var turn = openAi != null
+                        ? await openAi.CompleteAsync(msgs, Array.Empty<ToolDefinition>(), visionModel, pidMaxTokens, cts.Token).ConfigureAwait(false)
+                        : await provider.CompleteAsync(msgs, Array.Empty<ToolDefinition>(), cts.Token).ConfigureAwait(false);
+
+                    var items = PidMtoEngine.ParseAiResponse(turn.Text ?? string.Empty, fileName, pageNum, x0, y0, x1, y1);
+                    Log(new { ev = "pid_extract", fileName, pageNum, count = items.Count, model = effectiveModel, finishReason = turn.FinishReason });
+                    return JsonRpcPeer.ToElement(new
+                    {
+                        ok = true,
+                        modelUsed = effectiveModel,
+                        items,
+                        inputTokens = turn.InputTokens,
+                        outputTokens = turn.OutputTokens,
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Log(new { ev = "pid_extract_error", fileName, pageNum, model = effectiveModel, error = ex.Message });
+                    throw new RpcException(-32010, ex.Message);
+                }
             }
 
         case "host.shutdown":

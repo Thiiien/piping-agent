@@ -37,7 +37,7 @@ if ($Uninstall) {
 }
 
 Write-Host "Đang biên dịch cấu hình $Configuration..."
-dotnet build (Join-Path $repo "PipingAgent.sln") -c $Configuration -p:UseSharedCompilation=false
+dotnet build (Join-Path $repo "PipingAgent.sln") -c $Configuration -m:1 --no-restore -p:UseSharedCompilation=false
 if ($LASTEXITCODE -ne 0) { throw "Biên dịch $Configuration thất bại." }
 
 $plugin = Join-Path $repo "src\PipingAgent.AutoCAD"
@@ -81,7 +81,7 @@ $manifest = $manifest.Replace("@VERSION@", "$version")
 $readme = @"
 Piping Agent $version cho AutoCAD
 Chép cả thư mục $bundleName vào %APPDATA%\Autodesk\ApplicationPlugins rồi khởi động lại AutoCAD.
-Lệnh: PA_ISO rồi PA_BUILD cho tờ isometric; PA_SCAN, PA_CONVERT, PA_CHECK, PA_BUILD cho mặt bằng; PA_PANEL, PA_HELLO.
+Lệnh: PA_ISO rồi PA_BUILD cho tờ isometric; PA_PID để quét MTO từ P&ID; PA_SCAN, PA_CONVERT, PA_CHECK, PA_BUILD cho mặt bằng; PA_PANEL, PA_LIBRARY, PA_HELLO.
 Nhật ký: %LOCALAPPDATA%\PipingAgent\logs
 "@
 [System.IO.File]::WriteAllText((Join-Path $dist "Contents\README.txt"), $readme, (New-Object System.Text.UTF8Encoding($true)))

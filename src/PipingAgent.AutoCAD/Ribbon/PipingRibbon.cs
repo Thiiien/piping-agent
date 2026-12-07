@@ -146,6 +146,17 @@ namespace PipingAgent.AutoCAD.Ribbon
                 }));
             tab.Panels.Add(new RibbonPanel { Source = iso });
 
+            // Bóc tách MTO từ P&ID: dùng AI Vision + OCR đọc sơ đồ P&ID và xuất Excel/PDF.
+            var pid = Panel("P&ID");
+            pid.Items.Add(Large(new Spec
+            {
+                Command = "PA_PID", Icon = "pid",
+                Title = UiText.T("Quét\nP&ID", "Scan\nP&ID"), KeyTip = "PD",
+                Tip = UiText.T("Mở cửa sổ bóc tách van, phụ kiện nội tuyến và khí cụ từ bản vẽ P&ID (PDF/ảnh).", "Open P&ID MTO extraction modal to scan valves, inline components and instruments."),
+                More = UiText.T("Tự phân loại trang bìa/Legend/Sơ đồ, quét AI Vision + OCR, cho phép rà soát chỉnh sửa và xuất Excel/PDF.", "Triages Cover/Legend/Diagram pages, runs AI Vision + OCR, allows inline review and exports Excel/PDF."),
+            }));
+            tab.Panels.Add(new RibbonPanel { Source = pid });
+
             // Mặt bằng 2D: chức năng phụ, giữ nguyên quy trình Nhận diện, Kiểm tra, Sửa.
             var plan = Panel(UiText.T("Mặt bằng", "2D Plan"));
             plan.Items.Add(Split(new Spec

@@ -27,11 +27,13 @@ Nếu không thấy dòng đã nạp, kiểm tra biến `SECURELOAD`: gõ `SECUR
 
 ## 3a. Thẻ ribbon Piping Agent
 
-Sau khi nạp, ribbon có thêm thẻ `Piping Agent` với ba panel theo đúng kiểu panel chuẩn của AutoCAD: nút lớn cho lệnh chính, cột nút nhỏ ba hàng cho lệnh phụ, biểu tượng nét phẳng đổi màu theo theme sáng tối (`COLORTHEME`).
+Sau khi nạp, ribbon có thêm thẻ `Piping Agent` gồm các panel theo kiểu chuẩn của AutoCAD: nút lớn cho lệnh chính, cột nút nhỏ ba hàng cho lệnh phụ, biểu tượng nét phẳng đổi màu theo theme sáng tối (`COLORTHEME`).
 
-- Isometric sang 3D: nút lớn `Đọc tờ ISO`; nút tách `Dựng 3D` (bấm phần trên dựng vào bản vẽ mới, mũi tên chọn Bản đang mở hoặc Xem trước); cột nhỏ `Cổng nối`, `Nạp IR`.
+- Trợ lý AI: nút lớn `Trò chuyện AI` (`PA_ASK`), `Bảng điều khiển` (`PA_PANEL`); cột nhỏ `Cấu hình AI` (`PA_AGENTCONFIG`), `Cầu nối MCP` (`PA_MCP`).
+- Isometric sang 3D: nút lớn `Đọc tờ ISO` (`PA_ISO`), `Dựng 3D Studio` (`PA_BUILD`); cột nhỏ `Cổng nối` (`PA_PORT`), `Nạp IR` (`PA_BUILDIR`).
+- P&ID: nút lớn `Quét P&ID` (`PA_PID`) — mở cửa sổ Modal bóc tách van, phụ kiện nội tuyến và khí cụ từ P&ID (PDF/ảnh), rà soát chỉnh sửa và xuất Excel/PDF (chạy được ngay cả khi chưa mở bản vẽ DWG).
 - Mặt bằng: nút tách `Nhận diện` (cả bản vẽ hoặc trong cửa sổ); nút lớn `Kiểm tra`; cột nhỏ `Sửa`, `Bỏ qua`, `Chạy lại`.
-- Trợ lý: nút lớn `Bảng điều khiển`; cột nhỏ `Hỏi agent`, `Cấu hình agent`, `Kiểm tra plug-in`.
+- Tiện ích & Cài đặt: `Thư viện Spec` (`PA_LIBRARY`), `Kiểm tra hệ thống` (`PA_HELLO`), `Làm mới Ribbon` (`PA_RIBBON`), `Cài đặt hệ thống` (`PA_SETTINGS`), `Ngôn ngữ`.
 
 Di chuột lên nút để xem chú thích, giữ thêm một chút để xem phần giải thích dài. Bấm `Alt` rồi `PA` để vào thẻ bằng bàn phím, mỗi nút có phím tắt riêng hiện khi bấm `Alt`. Nút chỉ gửi lệnh vào dòng lệnh, riêng nút tách đặt sẵn câu trả lời cho câu hỏi chế độ nên không hỏi lại. Không thấy thẻ thì gõ `PA_RIBBON`; ribbon đang tắt thì gõ `RIBBON` trước.
 
